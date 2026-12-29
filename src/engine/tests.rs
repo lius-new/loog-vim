@@ -126,3 +126,173 @@ fn keys_that_make_no_command_change_nothing() {
     check("a|bc", "d<escape>x", "a|c");
     check("|", "xddpjkwb$G", "|");
 }
+
+#[test]
+fn visual_mode_takes_what_is_selected() {
+    check("|one two", "vllld", "|two");
+    check("one |two", "vby", "|one two");
+    check("|one two", "veyP", "on|eone two");
+    check("a|a\nbb\ncc", "Vjd", "|cc");
+    check("|ab cd", "vlU", "|AB cd");
+    check("|ab cd", "vlrx", "|xx cd");
+    check("foo (b|ar) baz", "vi)d", "foo (|) baz");
+    check("|one two", "vllodw", " |two");
+    check("|one two", "yeveep", "on|e");
+    check("|one two", "v<escape>x", "|ne two");
+}
+
+#[test]
+fn a_selection_covers_both_ends() {
+    let mut vim = Vim::default();
+    vim.press("one two", 4, "v");
+    vim.press("one two", 4, "l");
+    assert_eq!(vim.selection("one two"), Some((4..6, false)));
+    vim.press("one two", 6, "o");
+    vim.press("one two", 4, "h");
+    assert_eq!(vim.selection("one two"), Some((3..6, true)));
+    vim.selected("one two", 0..0, false);
+    assert_eq!(vim.mode, Mode::Normal);
+    vim.selected("one two", 0..3, false);
+    assert_eq!(vim.selection("one two"), Some((0..3, false)));
+}
+
+#[test]
+fn registers_are_named_and_the_clipboard_is_asked_for() {
+    check("|ab", "\"ayl\"_xP", "|ab");
+    let mut vim = Vim::default();
+    vim.press("one\r\ntwo", 0, "\"");
+    vim.press("one\r\ntwo", 0, "+");
+    vim.press("one\r\ntwo", 0, "y");
+    vim.press("one\r\ntwo", 0, "y");
+    assert_eq!(vim.take_copy().as_deref(), Some("one\n"));
+    for key in ["\"", "+"] {
+        vim.press("x", 0, key);
+    }
+    assert_eq!(vim.press("x", 0, "p"), Step::ReadClipboard);
+    let Step::Change { edits, .. } = vim.pasted("x", 0, "yz") else {
+        panic!("nothing pasted");
+    };
+    assert_eq!(edits, vec![(1..1, "yz".to_owned())]);
+}
+
+#[test]
+fn z_and_half_pages_move_the_view() {
+    let mut vim = Vim::default();
+    vim.press("a\nb\nc\nd", 0, "z");
+    vim.press("a\nb\nc\nd", 0, "t");
+    assert_eq!(vim.take_reveal(), Some(Reveal::Top));
+    vim.set_rows(4);
+    let Step::Change { caret, .. } = vim.press("a\nb\nc\nd", 0, "ctrl+d") else {
+        panic!("no move");
+    };
+    assert_eq!(caret, 4);
+}
+
+#[test]
+fn searching_moves_marks_and_repeats() {
+    check("|a foo b foo", "/foo<enter>", "a |foo b foo");
+    check("|a foo b foo", "/foo<enter>n", "a foo b |foo");
+    check("|a foo b foo", "/foo<enter>nn", "a |foo b foo");
+    check("|a foo b foo", "?foo<enter>", "a foo b |foo");
+    check("|foo food foo", "*", "foo food |foo");
+    check("|a (b) c", "/(b)<enter>", "a |(b) c");
+    let mut vim = Vim::default();
+    run(&mut vim, "|ab AB", "/ab");
+    assert_eq!(vim.marks("ab AB"), vec![0..2]);
+    assert_eq!(vim.status().as_deref(), Some("/ab"));
+    run(&mut vim, "|ab AB", "<enter>");
+    vim.configure("set ignorecase");
+    assert_eq!(vim.marks("ab AB"), vec![0..2, 3..5]);
+    run(&mut vim, "|ab AB", ":noh<enter>");
+    assert!(vim.marks("ab AB").is_empty());
+}
+
+#[test]
+fn ex_commands_go_to_lines_substitute_and_ask_the_window() {
+    check("|a\nb\nc", ":3<enter>", "a\nb\n|c");
+    check("|aa\naa", ":s/a/b/<enter>", "|ba\naa");
+    check("|aa\naa", ":%s/a/b/g<enter>", "bb\n|bb");
+    check("|x=1", ":s/\\(x\\)=\\(1\\)/\\2=\\1/<enter>", "|1=x");
+    check("a\n|b\nc", "Vj:s/$/;/<enter>", "a\nb;\n|c;");
+    check("a/b|", ":s#/#\\r#<enter>", "|a\nb");
+    for (line, asked) in [
+        ("w", Window::Save),
+        ("q", Window::Close),
+        ("q!", Window::Discard),
+        ("wq", Window::SaveAndClose),
+        ("x", Window::SaveAndClose),
+        ("wa", Window::SaveAll),
+    ] {
+        let mut vim = Vim::default();
+        for key in std::iter::once(":".to_owned()).chain(line.chars().map(String::from)) {
+            vim.press("", 0, &key);
+        }
+        assert_eq!(vim.press("", 0, "enter"), Step::Window(asked), "{line}");
+    }
+    let mut vim = Vim::default();
+    run(&mut vim, "|", ":nope<enter>");
+    assert_eq!(vim.status().as_deref(), Some("Not a command here: nope"));
+}
+
+#[test]
+fn a_vimrc_sets_options_and_mappings() {
+    let mut vim = Vim::default();
+    let failed = vim.configure(
+        "\" comment\nlet mapleader = \" \"\nset ic clipboard=unnamed\nnnoremap <leader>w :w<CR>\nimap jk <Esc>",
+    );
+    assert_eq!(failed, 1);
+    assert_eq!(vim.mapped(" "), Mapped::Wait);
+    assert_eq!(
+        vim.mapped("w"),
+        Mapped::Keys(vec![":".into(), "w".into(), "enter".into()])
+    );
+    assert_eq!(vim.mapped("x"), Mapped::Pass);
+    vim.mapped(" ");
+    assert_eq!(vim.mapped("q"), Mapped::Keys(vec![" ".into(), "q".into()]));
+    vim.press("ab", 0, "y");
+    vim.press("ab", 0, "y");
+    assert_eq!(vim.take_copy().as_deref(), Some("ab\n"));
+}
+
+#[test]
+fn marks_come_back_and_capital_ones_remember_the_file() {
+    check("a\n  b|c\nd", "maggj'a", "a\n  |bc\nd");
+    check("a\n  b|c\nd", "magg`a", "a\n  b|c\nd");
+    check("|a\nb\nc\nd", "jjmaggd'a", "|d");
+    let mut vim = Vim::default();
+    vim.set_file("/one");
+    run(&mut vim, "x\ny|z", "mA");
+    let kept = vim.take_marks().expect("kept");
+    let mut later = Vim::default();
+    later.restore_marks(&kept);
+    later.set_file("/two");
+    assert_eq!(later.press("", 0, "`"), Step::Nothing);
+    assert_eq!(
+        later.press("", 0, "A"),
+        Step::Window(Window::Open {
+            path: "/one".into(),
+            line: 1,
+            column: 1
+        })
+    );
+}
+
+#[test]
+fn keys_that_are_the_applications_ask_for_its_commands() {
+    for (keys, command) in [
+        (&["g", "d"][..], "editor.go_to_definition"),
+        (&["g", "r"], "editor.find_all_references"),
+        (&["K"], "editor.hover"),
+        (&["g", "t"], "pane.activate_next_item"),
+        (&["ctrl+w", "v"], "pane.split_right"),
+        (&["ctrl+w", "h"], "workspace.activate_pane_left"),
+        (&["ctrl+w", "ctrl+w"], "workspace.activate_next_pane"),
+        (&["ctrl+o"], "pane.go_back"),
+        (&[":", "v", "s", "enter"], "pane.split_right"),
+    ] {
+        let mut vim = Vim::default();
+        let last = keys.iter().map(|key| vim.press("a", 0, key)).last();
+        assert_eq!(last, Some(Step::Command(command)), "{keys:?}");
+    }
+    check("a\nb|c", "gg", "|a\nbc");
+}

@@ -78,10 +78,7 @@ impl Vim {
             return Step::Nothing;
         }
         if !range.is_empty() {
-            self.register = Register {
-                text: text[range.clone()].to_owned(),
-                lines: false,
-            };
+            self.store(text[range.clone()].to_owned(), false);
         }
         let at = range.start;
         match operator {
@@ -126,10 +123,7 @@ impl Vim {
         if text.is_empty() && operator != 'c' {
             return Step::Nothing;
         }
-        self.register = Register {
-            text: format!("{}{line}", &text[first..end]),
-            lines: true,
-        };
+        self.store(format!("{}{line}", &text[first..end]), true);
         match operator {
             'y' => Step::Change {
                 edits: Vec::new(),

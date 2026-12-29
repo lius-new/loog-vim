@@ -10,6 +10,7 @@ impl Vim {
         keys: &mut impl Iterator<Item = char>,
     ) -> Parsed {
         let mut key = keys.next()?;
+        self.named(&mut key, keys)?;
         let count = read_count(&mut key, keys)?;
         let times = count.unwrap_or(1);
         if matches!(key, 'd' | 'c' | 'y') {
@@ -55,7 +56,18 @@ impl Vim {
                 }
             }
             'J' => join(text, caret, times.max(2) - 1),
-            'p' | 'P' => self.paste(text, caret, key == 'P', times),
+            'p' | 'P' => self.put(text, caret, key == 'P', times),
+            'v' => self.start_visual(caret, Mode::Visual),
+            'V' => self.start_visual(caret, Mode::VisualLine),
+            'z' => {
+                self.reveal = Some(match keys.next()? {
+                    't' => Reveal::Top,
+                    'z' => Reveal::Center,
+                    'b' => Reveal::Bottom,
+                    _ => return Some(Step::Nothing),
+                });
+                moved(caret)
+            }
             'i' | 'a' | 'I' | 'A' => {
                 let at = match key {
                     'i' => caret,
@@ -80,6 +92,42 @@ impl Vim {
                 }
             }
             'u' => Step::Undo(times),
+            'K' => Step::Command("editor.hover"),
+            CTRL_W => {
+                let next = keys.next()?;
+                self.window_command(next)
+            }
+            'm' => {
+                let name = keys.next()?;
+                self.set_mark(text, caret, name);
+                Step::Nothing
+            }
+            '\'' | '`' => {
+                let name = keys.next()?;
+                self.jump_mark(text, name, key == '`')
+            }
+            'g' => match keys.next()? {
+                'd' => Step::Command("editor.go_to_definition"),
+                'D' => Step::Command("editor.go_to_declaration"),
+                'y' => Step::Command("editor.go_to_type_definition"),
+                'I' => Step::Command("editor.go_to_implementation"),
+                'r' => Step::Command("editor.find_all_references"),
+                't' => Step::Command("pane.activate_next_item"),
+                'T' => Step::Command("pane.activate_prev_item"),
+                'g' => {
+                    let mut again = std::iter::once('g');
+                    let (to, _) = self.motion(text, caret, 'g', count, &mut again)??;
+                    self.column = None;
+                    moved(normal_caret(text, to))
+                }
+                _ => Step::Nothing,
+            },
+            ':' | '/' | '?' => {
+                self.open_line(key, "");
+                Step::Nothing
+            }
+            'n' | 'N' => self.jump(text, caret, key == 'N', times),
+            '*' | '#' => self.search_word(text, caret, key == '*'),
             _ => match self.motion(text, caret, key, count, keys)? {
                 Some((to, _)) => {
                     if !matches!(key, 'j' | 'k' | '$') {
@@ -101,15 +149,13 @@ impl Vim {
         &mut self,
         text: &str,
         caret: usize,
+        register: Register,
         before_it: bool,
         times: usize,
     ) -> Step {
-        if self.register.text.is_empty() {
-            return Step::Nothing;
-        }
-        let new = self.register.text.repeat(times.min(1000));
+        let new = register.text.repeat(times.min(1000));
         self.column = None;
-        if !self.register.lines {
+        if !register.lines {
             let at = if before_it || line_end(text, caret) == caret {
                 caret
             } else {
@@ -148,7 +194,7 @@ impl Vim {
     }
 }
 
-fn swap_case(c: char) -> String {
+pub(super) fn swap_case(c: char) -> String {
     if c.is_lowercase() {
         c.to_uppercase().collect()
     } else {
@@ -157,7 +203,7 @@ fn swap_case(c: char) -> String {
 }
 
 /// Joins the line with `caret` and the `breaks` after it, one space where each was.
-fn join(text: &str, caret: usize, breaks: usize) -> Step {
+pub(super) fn join(text: &str, caret: usize, breaks: usize) -> Step {
     let start = line_end(text, caret);
     let (mut end, mut joined, mut at) = (start, String::new(), None);
     let mut last = text[line_start(text, caret)..start].chars().next_back();

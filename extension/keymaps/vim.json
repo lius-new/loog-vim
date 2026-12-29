@@ -1,5 +1,5 @@
-// Normal mode takes its keys by capture (the context key `input.capture`). Only what
-// capture leaves to the key rules is listed here.
+// Normal and Visual mode take their keys by capture (the context key `input.capture`). Only
+// what capture leaves to the key rules is listed here.
 {
   "rules": [
     {
@@ -7,6 +7,20 @@
       "when": "input_mode.owner == 'loog.vim' && input_mode.name == 'normal'",
       "bind": {
         "ctrl+r": {"do":"extension.key","with":"loog.vim.chord"},
+        "ctrl+d": {"do":"extension.key","with":"loog.vim.chord"},
+        "ctrl+u": {"do":"extension.key","with":"loog.vim.chord"},
+        "ctrl+w": {"do":"extension.key","with":"loog.vim.chord"},
+        "ctrl+o": {"do":"extension.key","with":"loog.vim.chord"},
+        "ctrl+i": {"do":"extension.key","with":"loog.vim.chord"},
+        "ctrl+[": {"do":"extension.key","with":"loog.vim.chord"}
+      }
+    },
+    {
+      "scope": "input_mode",
+      "when": "input_mode.owner == 'loog.vim' && input_mode.name == 'visual'",
+      "bind": {
+        "ctrl+d": {"do":"extension.key","with":"loog.vim.chord"},
+        "ctrl+u": {"do":"extension.key","with":"loog.vim.chord"},
         "ctrl+[": {"do":"extension.key","with":"loog.vim.chord"}
       }
     },

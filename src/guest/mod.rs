@@ -6,6 +6,8 @@
 //! unanswered at a time; the keys that arrive meanwhile wait their turn.
 
 mod keys;
+mod marks;
+mod menu;
 mod session;
 mod status;
 mod write;
@@ -19,6 +21,7 @@ wit_bindgen::generate!({
 });
 
 use exports::loog::extension::guest::Guest;
+use loog::commands::registry as commands;
 use loog::editor::selection;
 use loog::editor::write as writes;
 use loog::extension::host;
@@ -28,6 +31,9 @@ use std::cell::RefCell;
 const TOGGLE: &str = "loog.vim.toggle";
 const CAPTURE: &str = "loog.vim.keys";
 const ENABLED: &str = "enabled";
+const VIMRC: &str = "vimrc";
+const MARKS: &str = "marks";
+const OPTIONS: &str = "options";
 
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
@@ -41,6 +47,10 @@ impl Guest for Extension {
             let state = &mut *state.borrow_mut();
             if !state.loaded {
                 state.loaded = true;
+                state.vimrc = host::storage_get(StorageScope::User, VIMRC).unwrap_or_default();
+                state.kept = host::storage_get(StorageScope::User, MARKS).unwrap_or_default();
+                state.chosen_options =
+                    host::storage_get(StorageScope::User, OPTIONS).unwrap_or_default();
                 if host::storage_get(StorageScope::User, ENABLED).as_deref() == Some("true") {
                     state.set_on(true);
                 }
@@ -62,23 +72,32 @@ impl Guest for Extension {
                         state.version(change.document, change.lifecycle, change.to_version);
                     }
                     Inbound::DocumentClosed(reference) => {
+                        state.paths.remove(&reference.document);
                         state.documents.remove(&reference.document);
                     }
                     _ => {}
                 }
             }
+            // Nothing is made of how an application command went.
+            commands::poll();
             for event in selection::poll() {
                 state.selection(event);
             }
             for outcome in writes::poll() {
                 state.outcome(outcome.ticket, outcome.status);
             }
+            for event in loog::ui::components::poll() {
+                if state.label == Some(event.node) && event.action == "press" {
+                    state.chosen(&event.value);
+                }
+            }
             for event in loog::input::hooks::poll() {
                 if state.on {
-                    state.queue.push_back((event.keys, false));
+                    state.queue.push_back((event.keys, false, false));
                 }
             }
             state.run();
+            state.mark();
         });
         Ok(RoundStatus::Idle)
     }

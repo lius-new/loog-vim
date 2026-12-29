@@ -16,6 +16,8 @@ pub(super) struct Pending {
     pub(super) edits: Vec<(std::ops::Range<usize>, String)>,
     /// Undo or redo: the new text is known only to Loog.
     pub(super) history: bool,
+    /// Asked for the clipboard, for a paste.
+    pub(super) paste: bool,
     pub(super) retried: bool,
 }
 
@@ -31,13 +33,26 @@ pub(super) struct State {
     pub(super) caret: usize,
     /// The last caret Loog reported.
     pub(super) seen: usize,
+    /// The primary selection as Loog last reported it, `(start, end, reversed)`.
+    pub(super) shown: (usize, usize, bool),
     /// `(document, version, text)` of the focused document.
     pub(super) text: Option<(u64, u64, String)>,
     pub(super) pending: Option<Pending>,
     /// A version of a document that has to arrive before the next key.
     pub(super) awaiting: Option<(u64, u64)>,
-    /// Keys waiting, each with whether it was refused once already.
-    pub(super) queue: VecDeque<(String, bool)>,
+    /// Keys waiting, each with whether it was refused once already and whether it
+    /// comes from a mapping.
+    pub(super) queue: VecDeque<(String, bool, bool)>,
+    /// The path of each open document.
+    pub(super) paths: HashMap<u64, String>,
+    /// The file marks, as storage keeps them.
+    pub(super) kept: String,
+    /// The `set` lines chosen from the menu.
+    pub(super) chosen_options: String,
+    /// What `:source` was last given.
+    pub(super) vimrc: String,
+    /// The marks last sent: `(document, version, ranges)`.
+    pub(super) marks: Option<(u64, u64, Vec<std::ops::Range<usize>>)>,
     pub(super) label: Option<u64>,
 }
 
@@ -49,10 +64,18 @@ pub(super) fn head(caret: &Caret) -> usize {
     }) as usize
 }
 
+pub(super) fn shown(caret: &Caret) -> (usize, usize, bool) {
+    let (start, end) = (caret.range.start as usize, caret.range.end as usize);
+    (start, end, caret.reversed && start != end)
+}
+
 impl State {
     pub(super) fn set_on(&mut self, on: bool) {
         self.on = on;
         self.vim = Vim::default();
+        self.vim.configure(&self.vimrc);
+        self.vim.configure(&self.chosen_options);
+        self.vim.restore_marks(&self.kept);
         self.pending = None;
         self.awaiting = None;
         self.queue.clear();
@@ -60,6 +83,8 @@ impl State {
     }
 
     pub(super) fn document(&mut self, reference: &DocumentRef) {
+        self.paths
+            .insert(reference.document, reference.path.clone());
         self.version(reference.document, reference.lifecycle, reference.version);
     }
 
@@ -78,10 +103,17 @@ impl State {
     }
 
     pub(super) fn selection(&mut self, event: Event) {
+        let mut pointed = None;
         let focused = match event {
             Event::Changed(state) => {
                 if let Some(primary) = state.selections.first() {
                     self.seen = head(primary);
+                    let now = shown(primary);
+                    // Not what a write left: the pointer or a command selected it.
+                    if self.pending.is_none() && self.on && now != self.shown {
+                        pointed = Some(now);
+                    }
+                    self.shown = now;
                 }
                 // While a write is unanswered, a report may be of the text before it.
                 if self.pending.is_none() {
@@ -95,6 +127,39 @@ impl State {
             self.focused = focused;
             self.caret = self.seen;
             self.queue.clear();
+            // A selection belongs to the document it was made in.
+            if self.vim.visual() {
+                self.vim.selected("", 0..0, false);
+                self.publish();
+            }
+        }
+        if let Some(selection) = pointed {
+            self.pointed(selection);
+        }
+    }
+
+    /// Starts or ends Visual mode to match a selection made outside Vim.
+    fn pointed(&mut self, (start, end, reversed): (usize, usize, bool)) {
+        if start == end && !self.vim.visual() {
+            return;
+        }
+        let Some((document, &(_, version))) = self
+            .focused
+            .and_then(|d| Some((d, self.documents.get(&d)?)))
+        else {
+            return;
+        };
+        if self.read(document, version).is_err() {
+            return;
+        }
+        let Some((_, _, text)) = &self.text else {
+            return;
+        };
+        let mode = self.vim.mode;
+        let end = end.min(text.len());
+        self.vim.selected(text, start.min(end)..end, reversed);
+        if self.vim.mode != mode {
+            self.publish();
         }
     }
 

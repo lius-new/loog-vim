@@ -1,10 +1,32 @@
 //! Loog's answer to a write.
 
 use super::loog::editor::write::{Rejection, Status};
-use super::session::{State, head};
+use super::session::{Pending, State, head, shown};
 use crate::engine::{Mode, replaced};
 
 impl State {
+    /// Puts the clipboard's text where the waiting `p` said.
+    fn paste(&mut self, pending: Pending, clipboard: String) {
+        let Some(&(lifecycle, _)) = self.documents.get(&pending.document) else {
+            return;
+        };
+        let Some((_, version, text)) = &self.text else {
+            return;
+        };
+        let version = *version;
+        let before = self.vim.clone();
+        let step = self.vim.pasted(text, self.caret, &clipboard);
+        self.send(
+            pending.document,
+            lifecycle,
+            version,
+            step,
+            before,
+            pending.key,
+            pending.retried,
+        );
+    }
+
     pub(super) fn outcome(&mut self, ticket: u64, status: Status) {
         if self.pending.as_ref().is_none_or(|p| p.ticket != ticket) {
             return;
@@ -17,6 +39,12 @@ impl State {
                 if let Some(primary) = applied.selections.first() {
                     self.caret = head(primary);
                     self.seen = self.caret;
+                    self.shown = shown(primary);
+                }
+                self.vim.set_rows(applied.rows as usize);
+                if pending.paste {
+                    self.paste(pending, applied.clipboard.unwrap_or_default());
+                    return;
                 }
                 let known = self.documents.get(&pending.document).map_or(0, |d| d.1);
                 if pending.history {
@@ -46,9 +74,12 @@ impl State {
                 self.vim = pending.before;
                 self.text = None;
                 self.caret = self.seen;
+                if matches!(reason, Rejection::Denied) {
+                    self.vim.say("Loog did not allow that");
+                }
                 self.publish();
                 if matches!(reason, Rejection::Stale) && !pending.retried {
-                    self.queue.push_front((pending.key, true));
+                    self.queue.push_front((pending.key, true, true));
                 } else {
                     self.queue.clear();
                 }

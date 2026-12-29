@@ -137,6 +137,12 @@ impl Vim {
                 }
                 (line, Exclusive)
             }
+            '\'' | '`' => {
+                let name = keys.next()?;
+                let exact = key == '`';
+                let span = if exact { Span::Exclusive } else { Span::Lines };
+                return Some(self.mark_here(text, name, exact).map(|at| (at, span)));
+            }
             _ => return Some(None),
         };
         Some(Some(found))

@@ -8,24 +8,34 @@ use super::loog::ui::tree::{self, Placement, Relation, Target};
 use super::session::State;
 use crate::engine::Mode;
 
-fn label_description(mode: Mode) -> UiDescription {
-    let text = match mode {
-        Mode::Normal => "-- NORMAL --",
-        Mode::Insert => "-- INSERT --",
-    };
+/// The line being typed or its answer, else the mode.
+fn words(mode: Mode, status: Option<String>) -> String {
+    status.unwrap_or_else(|| {
+        match mode {
+            Mode::Normal => "-- NORMAL --",
+            Mode::Insert => "-- INSERT --",
+            Mode::Visual => "-- VISUAL --",
+            Mode::VisualLine => "-- VISUAL LINE --",
+        }
+        .into()
+    })
+}
+
+/// The node the dropdown is drawn in; it takes the dropdown's own width.
+fn node_description(words: &str) -> UiDescription {
     UiDescription {
         id: "mode".into(),
-        kind: UiKind::Text,
-        text: Some(text.into()),
+        kind: UiKind::Block,
+        text: None,
         icon: None,
         foreground: None,
         background: None,
-        width: Some(104.0),
+        width: None,
         height: Some(20.0),
         padding: 0.0,
         gap: 0.0,
         visible: true,
-        label: Some(text.into()),
+        label: Some(words.into()),
     }
 }
 
@@ -47,37 +57,42 @@ impl State {
             mode.map(|mode| match mode {
                 Mode::Normal => "normal",
                 Mode::Insert => "insert",
+                Mode::Visual | Mode::VisualLine => "visual",
             }),
         );
-        set_key(
-            "input.capture",
-            (mode == Some(Mode::Normal)).then_some(CAPTURE),
-        );
-        match (mode, self.label) {
-            (Some(mode), Some(node)) => {
-                host::ui_update(node, &label_description(mode)).ok();
+        let commands = mode.filter(|mode| *mode != Mode::Insert);
+        set_key("input.capture", commands.map(|_| CAPTURE));
+        set_key("input.caret", commands.map(|_| "block"));
+        let Some(mode) = mode else {
+            if let Some(node) = self.label.take() {
+                host::ui_remove(node).ok();
             }
-            (Some(mode), None) => {
+            return;
+        };
+        let words = words(mode, self.vim.status());
+        let node = match self.label {
+            Some(node) => {
+                host::ui_update(node, &node_description(&words)).ok();
+                node
+            }
+            None => {
                 let parent = UiParent::Mount("ui.detached".into());
-                let Ok(node) = host::ui_create(&parent, &label_description(mode)) else {
+                let Ok(node) = host::ui_create(&parent, &node_description(&words)) else {
                     return;
                 };
                 tree::place(
                     node,
                     &Placement {
-                        target: Target::PublicId("statusbar.right".into()),
-                        relation: Relation::Before,
+                        target: Target::PublicId("statusbar.left".into()),
+                        relation: Relation::Append,
                         order: 0,
                     },
                 )
                 .ok();
                 self.label = Some(node);
+                node
             }
-            (None, Some(node)) => {
-                host::ui_remove(node).ok();
-                self.label = None;
-            }
-            (None, None) => {}
-        }
+        };
+        self.draw_item(node, &words);
     }
 }
