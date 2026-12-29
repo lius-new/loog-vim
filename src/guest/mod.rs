@@ -65,6 +65,12 @@ impl Guest for Extension {
                             host::log(1, &format!("cannot remember it: {}", error.message));
                         }
                     }
+                    Inbound::SettingsChanged(_) => {
+                        if state.on {
+                            state.configure();
+                            state.publish();
+                        }
+                    }
                     Inbound::DocumentOpened(reference) | Inbound::DocumentResync(reference) => {
                         state.document(&reference);
                     }

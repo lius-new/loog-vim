@@ -42,6 +42,12 @@ a menu: ignore case, smart case, highlight matches and the system clipboard, whi
 above what the vimrc says; clearing the highlight; using the current file as the vimrc or
 forgetting it; and turning Vim off (turn it on again with "Vim: Toggle").
 
+## Settings
+
+Loog's Settings page has a Vim entry for ignore case, smart case, highlight matches and the
+system clipboard. Each is *From vimrc* until you set it; *On* or *Off* wins over the vimrc
+and the status bar menu.
+
 ## vimrc
 
 Loog does not let an extension read your home folder, so open your vimrc in Loog and type

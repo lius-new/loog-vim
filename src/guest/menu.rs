@@ -4,7 +4,7 @@
 use super::loog::extension::host;
 use super::loog::extension::types::StorageScope;
 use super::loog::ui::components::{self, Component};
-use super::session::State;
+use super::session::{State, forced, set_line};
 use super::{ENABLED, OPTIONS, VIMRC};
 use std::fmt::Write as _;
 
@@ -60,8 +60,16 @@ impl State {
         let mut rows: Vec<String> = self
             .options()
             .iter()
-            .map(|(row, _, on)| {
-                format!(r#"{{"kind":"item","text":{},"checked":{on}}}"#, quoted(row))
+            .map(|(row, name, on)| match forced(name) {
+                // What Loog's settings decide is not changed from here.
+                Some(on) => format!(
+                    r#"{{"kind":"disabled","text":{}}}"#,
+                    quoted(&format!(
+                        "{row}: {} in Settings",
+                        if on { "on" } else { "off" }
+                    ))
+                ),
+                None => format!(r#"{{"kind":"item","text":{},"checked":{on}}}"#, quoted(row)),
             })
             .collect();
         rows.push(r#"{"kind":"separator"}"#.into());
@@ -114,12 +122,7 @@ impl State {
 
     /// Sets an option from the menu; it is kept above what the vimrc says.
     fn set_option(&mut self, name: &str, on: bool) {
-        let line = match (name, on) {
-            ("clipboard", true) => "set clipboard=unnamed".to_owned(),
-            ("clipboard", false) => "set clipboard=".to_owned(),
-            (name, true) => format!("set {name}"),
-            (name, false) => format!("set no{name}"),
-        };
+        let line = set_line(name, on);
         let mut lines: Vec<&str> = self
             .chosen_options
             .lines()

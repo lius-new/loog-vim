@@ -77,13 +77,24 @@ impl State {
     pub(super) fn set_on(&mut self, on: bool) {
         self.on = on;
         self.vim = Vim::default();
-        self.vim.configure(&self.vimrc);
-        self.vim.configure(&self.chosen_options);
+        self.configure();
         self.vim.restore_marks(&self.kept);
         self.pending = None;
         self.awaiting = None;
         self.queue.clear();
         self.publish();
+    }
+
+    /// The vimrc, then what was chosen from the menu, then what Loog's settings force.
+    pub(super) fn configure(&mut self) {
+        self.vim.reset_options();
+        self.vim.configure(&self.vimrc);
+        self.vim.configure(&self.chosen_options);
+        for name in ["ignorecase", "smartcase", "hlsearch", "clipboard"] {
+            if let Some(on) = forced(name) {
+                self.vim.configure(&set_line(name, on));
+            }
+        }
     }
 
     pub(super) fn document(&mut self, reference: &DocumentRef) {
@@ -183,5 +194,30 @@ impl State {
         host::release_snapshot(captured.snapshot);
         self.text = Some((document, captured.document.version, text?));
         Ok(())
+    }
+}
+
+/// The `:set` line that turns an option on or off.
+pub(super) fn set_line(name: &str, on: bool) -> String {
+    match (name, on) {
+        ("clipboard", true) => "set clipboard=unnamed".to_owned(),
+        ("clipboard", false) => "set clipboard=".to_owned(),
+        (name, true) => format!("set {name}"),
+        (name, false) => format!("set no{name}"),
+    }
+}
+
+/// What the Settings page says of an option; nothing when the vimrc decides.
+pub(super) fn forced(name: &str) -> Option<bool> {
+    let key = match name {
+        "ignorecase" => "loog.vim.ignore_case",
+        "smartcase" => "loog.vim.smart_case",
+        "hlsearch" => "loog.vim.highlight_search",
+        _ => "loog.vim.system_clipboard",
+    };
+    match host::get_setting(key)?.as_str() {
+        "\"on\"" => Some(true),
+        "\"off\"" => Some(false),
+        _ => None,
     }
 }

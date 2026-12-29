@@ -56,6 +56,96 @@
     "events"
   ],
   "contributes": {
+    "settings": [
+      {
+        "key": "loog.vim.ignore_case",
+        "kind": "string",
+        "default": "vimrc",
+        "scope": "user",
+        "title": "Ignore case",
+        "description": "Searches match letters of either case.",
+        "options": [
+          {
+            "value": "vimrc",
+            "title": "From vimrc"
+          },
+          {
+            "value": "on",
+            "title": "On"
+          },
+          {
+            "value": "off",
+            "title": "Off"
+          }
+        ]
+      },
+      {
+        "key": "loog.vim.smart_case",
+        "kind": "string",
+        "default": "vimrc",
+        "scope": "user",
+        "title": "Smart case",
+        "description": "With Ignore case, a search with a capital matches case.",
+        "options": [
+          {
+            "value": "vimrc",
+            "title": "From vimrc"
+          },
+          {
+            "value": "on",
+            "title": "On"
+          },
+          {
+            "value": "off",
+            "title": "Off"
+          }
+        ]
+      },
+      {
+        "key": "loog.vim.highlight_search",
+        "kind": "string",
+        "default": "vimrc",
+        "scope": "user",
+        "title": "Highlight matches",
+        "description": "Mark what the last search found.",
+        "options": [
+          {
+            "value": "vimrc",
+            "title": "From vimrc"
+          },
+          {
+            "value": "on",
+            "title": "On"
+          },
+          {
+            "value": "off",
+            "title": "Off"
+          }
+        ]
+      },
+      {
+        "key": "loog.vim.system_clipboard",
+        "kind": "string",
+        "default": "vimrc",
+        "scope": "user",
+        "title": "System clipboard",
+        "description": "Yank and put use the system clipboard.",
+        "options": [
+          {
+            "value": "vimrc",
+            "title": "From vimrc"
+          },
+          {
+            "value": "on",
+            "title": "On"
+          },
+          {
+            "value": "off",
+            "title": "Off"
+          }
+        ]
+      }
+    ],
     "commands": [
       {
         "id": "loog.vim.toggle",

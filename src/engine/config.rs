@@ -96,6 +96,11 @@ impl Vim {
         [o.ignorecase, o.smartcase, o.hlsearch, o.clipboard]
     }
 
+    /// Forgets what `set` changed, to configure again from the start.
+    pub fn reset_options(&mut self) {
+        self.options = Options::default();
+    }
+
     /// Takes the marks of the last search away, as `:noh` does.
     pub fn clear_marks(&mut self) {
         self.marked = false;

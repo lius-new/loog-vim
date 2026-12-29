@@ -404,3 +404,28 @@ fn the_manifest_asks_to_be_told_of_documents() {
         );
     }
 }
+
+#[test]
+fn a_setting_wins_over_the_vimrc_and_takes_effect_at_once() {
+    let mut instance = instantiate();
+    instance.dispatch(&[command("loog.vim.toggle")]).unwrap();
+    let status = |instance: &mut Instance| {
+        instance
+            .take_ui_snapshot()
+            .map_or_else(String::new, |nodes| {
+                nodes
+                    .iter()
+                    .filter_map(|node| node.component.as_ref())
+                    .map(|component| format!("{component:?}"))
+                    .collect()
+            })
+    };
+    status(&mut instance);
+    instance.put_settings([("loog.vim.ignore_case".to_owned(), "\"on\"".to_owned())].into());
+    instance
+        .dispatch(&[Inbound::SettingsChanged(vec![
+            "loog.vim.ignore_case".into(),
+        ])])
+        .unwrap();
+    assert!(status(&mut instance).contains("Ignore case: on in Settings"));
+}
