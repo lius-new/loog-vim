@@ -1,0 +1,303 @@
+package loog:ui@0.1.0;
+
+/// Opt-in shared regions. Keys, eligibility and ordering are extension policy.
+/// The host mounts one candidate per key, without interpreting its contents.
+interface shared {
+    record contribution {
+        key: string,
+        /// None is global; a list matches the application's current opaque context.
+        /// An empty list is dormant. Document contexts use the DocumentRef path.
+        contexts: option<list<string>>,
+        /// Highest priority wins; ties use stable owner/node identities, never arrival order.
+        priority: s32,
+    }
+    /// Publish or replace this instance's candidate root in a shared region.
+    /// Place the root against a public target first. Removing the root releases
+    /// only this candidate; other participants keep the region alive.
+    publish: func(node: u64, contribution: contribution) -> result<_, string>;
+}
+
+/// Kept separate so old components retain their original host ABI.
+// COMPAT(base-extension-world): An independent interface avoids changing the base host ABI.
+// New SDK components import both. Revisit this separation only with an explicitly
+// breaking replacement for the base 0.1.0 contract; no such retirement is scheduled.
+interface tree {
+    enum relation { before, after, append }
+    variant target { public-id(string), node(u64) }
+    record placement { target: target, relation: relation, order: s32 }
+    /// Missing public targets remain pending and hidden until they appear.
+    place: func(node: u64, placement: placement) -> result<_, string>;
+}
+
+/// Sets the system mouse cursor for an owned UI node.
+interface cursor {
+    enum style {
+        default,
+        text,
+        pointer,
+        move,
+        not-allowed,
+        crosshair,
+        wait,
+        resize-horizontal,
+        resize-vertical,
+        resize-diagonal-top-left-bottom-right,
+        resize-diagonal-top-right-bottom-left,
+        resize-column,
+        resize-row,
+        scroll-all,
+    }
+    /// None restores the node's normal cursor behavior.
+    set: func(node: u64, value: option<style>) -> result<_, string>;
+}
+
+/// Layout, text and color of an owned UI node beyond what its description carries.
+///
+/// A separate interface, so the original `ui-description` keeps its ABI. Every field is
+/// optional and an unset field keeps the host default. A color may name a role of the
+/// displayed theme; the host resolves it when it paints, so a theme change reaches the
+/// node without any message to the extension. Sizes and weights are roles of the
+/// application's text styles, not points.
+interface style {
+    enum align { start, center, end, stretch }
+    enum justify { start, center, end, space-between, space-around, space-evenly }
+
+    record layout {
+        /// Share of the parent's free space along its axis. Default 0.
+        grow: option<f32>,
+        /// Share of a shortfall this node gives up. Default 1 for a node with an explicit
+        /// size and 0 for one sized by its content.
+        shrink: option<f32>,
+        /// This node's alignment across the parent's axis, overriding the parent's.
+        align-self: option<align>,
+        /// For a container: the alignment of its children across its axis.
+        align-items: option<align>,
+        /// For a container: how its children are spread along its axis.
+        justify: option<justify>,
+        /// For a row: whether children move to a new line when they do not fit.
+        wrap: option<bool>,
+    }
+
+    enum family { mono, sans }
+    enum text-size { small, normal }
+    enum weight { regular, semibold, bold }
+
+    record text-style {
+        family: option<family>,
+        size: option<text-size>,
+        weight: option<weight>,
+        /// Break a text node between words to fit its width instead of cutting it off.
+        wrap: option<bool>,
+    }
+
+    /// Colors of the displayed theme. They are the same roles a preview worker receives.
+    enum color-role {
+        background, panel, surface, foreground, muted-foreground, border, hover,
+        selection, selection-foreground, accent, accent-hover, on-accent, scrollbar,
+        warning, error,
+    }
+
+    variant color { rgb(u32), role(color-role) }
+
+    /// Replace the description's `foreground` and `background` when set.
+    record colors { foreground: option<color>, background: option<color> }
+
+    record style { layout: layout, text: text-style, colors: colors }
+
+    /// Set the style of an owned node; none restores the defaults. It replaces the whole
+    /// style, not individual fields.
+    set: func(node: u64, value: option<style>) -> result<_, string>;
+}
+
+/// A long list that draws only the rows that are visible.
+///
+/// The extension says how many rows there are and makes the nodes of the rows the host
+/// reports as visible. The host owns scrolling, the scrollbar and the selection highlight.
+interface rows {
+    record spec {
+        /// How many rows the list stands for, 0 to 1,000,000. Only the rows the extension
+        /// creates are nodes; the rest cost nothing.
+        count: u32,
+        /// The height of every row, 8 to 256.
+        row-height: f32,
+        /// The selected row, if any. The host draws the selection; keyboard and pointer
+        /// selection arrive as `selected`.
+        selected: option<u32>,
+    }
+
+    variant event {
+        /// The rows from `first` up to but not including `last` are visible, plus a
+        /// little overscan. Coalesced: only the latest range of a list is kept.
+        range(range-event),
+        /// The person selected row `index`.
+        selected(index-event),
+        /// The person activated row `index` (Enter or double click).
+        activated(index-event),
+    }
+    record range-event { node: u64, first: u32, last: u32 }
+    record index-event { node: u64, index: u32 }
+
+    /// Turn an owned node into a windowed list, or with `none` back into a plain node.
+    /// The node needs an explicit `width` and `height` in its description: the list does
+    /// not measure its parent. Its children are the rows; tag each with `row`. Children
+    /// that are not tagged, or whose index is out of range, are not drawn.
+    configure: func(node: u64, spec: option<spec>) -> result<_, string>;
+    /// Say which row of its parent list a node is, or `none` to untag it. Replaces any
+    /// earlier row for that index of the same list.
+    row: func(node: u64, index: option<u32>) -> result<_, string>;
+    /// Called from guest dispatch; the executor schedules a round when events arrive.
+    poll: func() -> list<event>;
+}
+
+/// Clipped, wheel-scrollable content with a scrollbar.
+///
+/// The host owns the offset and the thumb, and the extension is not called while the
+/// person scrolls. Because the host does not measure the extension's children, the
+/// extension says how tall its content is.
+interface scroll {
+    record spec {
+        /// The height of the content in logical pixels, 0 to 1,000,000. The content is
+        /// the node's children, laid out as in a column of the node's `padding` and `gap`
+        /// and as wide as the node.
+        content-height: f32,
+    }
+
+    /// Make an owned node a vertical scroll area, or with `none` a plain node again. The
+    /// node needs an explicit `width` and `height` in its description.
+    configure: func(node: u64, spec: option<spec>) -> result<_, string>;
+}
+
+/// A surface of pixels the extension draws and the host shows.
+///
+/// For what the node tree cannot express: charts, graphs, a drag canvas. The extension
+/// owns every pixel, so it also owns what the host's widgets give for free: text
+/// selection, accessibility and redrawing when the theme changes. Prefer the node tree
+/// where it can say what is needed. The node is placed like any other with `loog:ui/tree`.
+interface canvas {
+    record spec {
+        /// The size of the pixel surface, 1 to 2048 each. It is scaled to fill the node.
+        width: u32,
+        height: u32,
+    }
+
+    enum phase { down, move, up }
+    enum button { primary, secondary, middle }
+
+    variant event {
+        /// A pointer event, in pixels of the surface, not of the node.
+        pointer(pointer-event),
+        /// The wheel turned over the surface; `x` and `y` are pixels, positive down.
+        wheel(wheel-event),
+    }
+    record pointer-event { node: u64, x: f32, y: f32, phase: phase, button: option<button> }
+    record wheel-event { node: u64, x: f32, y: f32 }
+
+    /// Make an owned node a canvas, or with `none` a plain node again. The node needs an
+    /// explicit `width` and `height` in its description. Changing the size clears the
+    /// frame.
+    configure: func(node: u64, spec: option<spec>) -> result<_, string>;
+    /// Replace the pixels: exactly `width * height * 4` bytes of premultiplied BGRA. The
+    /// host keeps one frame per canvas and at most 32 MiB of frames per extension.
+    present: func(node: u64, bgra: list<u8>) -> result<_, string>;
+    /// Called from guest dispatch; the executor schedules a round when events arrive.
+    poll: func() -> list<event>;
+}
+
+/// Motion of a node, described by the extension and run by the host.
+///
+/// The host has no named effects: an extension says which properties change, through
+/// which values, over how long, and the host interpolates while the node is composited.
+/// Nothing here changes layout, and nothing crosses to the extension while it runs.
+interface motion {
+    /// What is moved. Rotation is in degrees, translations in logical pixels, scales
+    /// are factors, opacity is 0 to 1. Turning and scaling are about the node's center.
+    enum property { rotation, scale-x, scale-y, translate-x, translate-y, opacity }
+
+    variant easing {
+        linear,
+        /// The CSS cubic Bezier curve through (0, 0), (x1, y1), (x2, y2), (1, 1).
+        cubic-bezier(tuple<f32, f32, f32, f32>),
+    }
+
+    /// `offset` runs from 0 (start) to 1 (end); a track needs its first at 0 and last at 1.
+    record keyframe { offset: f32, value: f32 }
+
+    /// One property through its keyframes; `easing` shapes the way between neighbours.
+    record track { property: property, keyframes: list<keyframe>, easing: easing }
+
+    enum direction { normal, alternate }
+
+    record animation {
+        tracks: list<track>,
+        duration-ms: u32,
+        delay-ms: u32,
+        /// `none` repeats until stopped, replaced or the node is removed.
+        iterations: option<u32>,
+        direction: direction,
+        /// Keep the last values once it ends; otherwise return to the resting ones.
+        hold: bool,
+    }
+
+    /// Smooth later changes of one resting value instead of jumping.
+    record smoothing { property: property, duration-ms: u32, easing: easing }
+
+    /// Replace the running animation of `node`, if any, and start this one.
+    animate: func(node: u64, animation: animation) -> result<_, string>;
+    /// End the animation of `node`; its properties return to the resting values.
+    stop: func(node: u64) -> result<_, string>;
+    /// Set the resting value of a property; smoothed when `smooth` asked for it.
+    set: func(node: u64, property: property, value: f32) -> result<_, string>;
+    smooth: func(node: u64, smoothing: smoothing) -> result<_, string>;
+}
+
+/// Draws an owned node as one of the application's controls, so that it looks,
+/// answers the keyboard and is announced like the application's own.
+///
+/// A separate interface, so the original `ui-description` keeps its ABI. The
+/// node's `label`, else its `text`, names the control; a button, a badge and a
+/// key cap show the `text`. A control's children are not shown. The extension
+/// holds the state: on a click it sets the control again with the new value.
+interface controls {
+    enum button-role { primary, destructive, secondary, compact, quiet }
+    enum check-state { off, on, partial }
+
+    variant role {
+        button(button-role),
+        checkbox(check-state),
+        %switch(bool),
+        radio(bool),
+        badge,
+        key-cap,
+        /// Done so far, from 0 to 1.
+        progress(f32),
+        spinner,
+        separator,
+    }
+
+    record control { role: role, enabled: bool }
+
+    /// Set the control of an owned node; none makes it a plain node again.
+    set: func(node: u64, value: option<control>) -> result<_, string>;
+}
+
+/// Draws an owned node as one of the application's components: a card, a chart,
+/// a code block and so on.
+///
+/// The components are not listed in this interface, so that more of them can be
+/// added without changing it: `name` chooses one and `props`, a JSON object,
+/// tells it what to show. A name or a property the application does not know is
+/// an error. The node's size comes from its description; a component drawn in a
+/// node without one takes a size of its own. A component's children are not
+/// shown. The extension holds the state and hears what the person did by
+/// polling.
+interface components {
+    record component { name: string, props: string }
+
+    /// `action` is what was done, such as `press`; `value` is JSON saying to
+    /// which part, or `null`.
+    record event { node: u64, action: string, value: string }
+
+    /// Set the component of an owned node; none makes it a plain node again.
+    set: func(node: u64, value: option<component>) -> result<_, string>;
+    poll: func() -> list<event>;
+}

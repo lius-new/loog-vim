@@ -1,0 +1,128 @@
+package loog:editor@0.1.0;
+
+/// Where the caret and the selections are in the focused text document.
+///
+/// The extension needs the manifest capability `documents.read`. Loog tells it when the
+/// selection or the focused document changes; nothing is sent while nothing changes. Each
+/// distinct selection has a `generation`, a number that only grows. An edit that must apply
+/// to the selection a command saw carries a lease on that generation as its
+/// `selection-precondition`, and the host refuses it with `stale-snapshot` once the selection
+/// has moved on. An extension that never takes a lease is not affected.
+interface selection {
+    record range {
+        /// Byte offsets into the document's text, `start` not after `end`.
+        start: u64,
+        end: u64,
+    }
+
+    record caret {
+        range: range,
+        /// True when the caret is at the start of the range.
+        reversed: bool,
+    }
+
+    record state {
+        /// The document's id, as in `document-ref`.
+        document: u64,
+        generation: u64,
+        /// In document order. A caret is an empty range.
+        selections: list<caret>,
+    }
+
+    variant event {
+        /// The selection of the focused document changed.
+        changed(state),
+        /// The focused text document changed; none when no text document has focus. A
+        /// `changed` for the new document follows. The document may be announced here before
+        /// the document feed has delivered it.
+        focused(option<u64>),
+    }
+
+    /// Lease the generation of the current selection and get it as a token for
+    /// `selection-precondition`. None when no text document has focus. At most 8 leases are
+    /// held; a ninth drops the oldest.
+    acquire: func() -> option<u64>;
+    /// Give a lease back.
+    release: func(token: u64);
+    /// Called from guest dispatch. The executor schedules a round when events arrive.
+    poll: func() -> list<event>;
+}
+
+/// Changes to the focused text document, for an extension that drives editing: text and
+/// selections in one step, and the document's undo history. Needs `workspace.edit`.
+///
+/// A write does not wait. `submit` returns a ticket; the outcome arrives from `poll` once
+/// the window made the change or refused it. An extension that reacts to keys should
+/// finish one write before it computes the next, and keep the keys in between.
+interface write {
+    use selection.{range, caret};
+
+    record edit {
+        /// Bytes of the text at `version`.
+        range: range,
+        text: string,
+    }
+
+    enum group {
+        /// This write and every later change, typing included, are one undo step.
+        open,
+        /// The step opened by `open` ends after this write.
+        close,
+    }
+
+    record change {
+        /// In any order, not overlapping.
+        edits: list<edit>,
+        /// The selections afterwards, in bytes of the resulting text, the primary one
+        /// first. Empty leaves them where the edits put them.
+        selections: list<caret>,
+        group: option<group>,
+    }
+
+    variant action {
+        change(change),
+        undo,
+        redo,
+    }
+
+    record request {
+        document: u64,
+        lifecycle: u64,
+        /// The write is refused if the document is at another version.
+        version: u64,
+        action: action,
+    }
+
+    enum rejection {
+        /// The document changed or was closed since `version`.
+        stale,
+        /// Another document or nothing has focus.
+        not-focused,
+        read-only,
+        /// A range or selection is outside the text or splits a character.
+        invalid,
+        denied,
+    }
+
+    record applied {
+        /// The document's version now.
+        version: u64,
+        /// The selections now, the primary one first, in bytes of the text at `version`.
+        selections: list<caret>,
+    }
+
+    variant status {
+        applied(applied),
+        rejected(rejection),
+    }
+
+    record outcome {
+        ticket: u64,
+        status: status,
+    }
+
+    /// At most 256 edits, 256 selections and 1 MiB of new text, and 64 writes unanswered.
+    submit: func(request: request) -> result<u64, string>;
+    /// Called from guest dispatch. The executor schedules a round when outcomes arrive.
+    poll: func() -> list<outcome>;
+}

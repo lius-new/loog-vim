@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "id": "loog.vim",
+  "version": "0.1.0",
+  "name": "Vim",
+  "publisher": "Loog",
+  "description": "Vim's Normal and Insert modes: motions, operators, registers and undo.",
+  "categories": [
+    "Editing"
+  ],
+  "keywords": [
+    "vim",
+    "modal"
+  ],
+  "license": "MIT OR Apache-2.0",
+  "repository": "https://github.com/lius-new/loog-vim",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "changelog": "CHANGELOG.md",
+  "engines": {
+    "loog": ">=0.3.314 <1.0"
+  },
+  "api": "loog:extension@0.1.0",
+  "component": "extension.wasm",
+  "activation": [
+    {
+      "kind": "command",
+      "id": "loog.vim.toggle"
+    },
+    {
+      "kind": "event",
+      "name": "application.start"
+    }
+  ],
+  "capabilities": [
+    "documents.read",
+    "workspace.edit",
+    "input",
+    "storage"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "loog.vim.toggle",
+        "title": "Vim: Toggle",
+        "context": "window"
+      }
+    ],
+    "hooks": [
+      {
+        "id": "loog.vim.keys"
+      },
+      {
+        "id": "loog.vim.chord"
+      }
+    ],
+    "keymaps": [
+      {
+        "id": "loog.vim.layer",
+        "title": "Vim",
+        "path": "keymaps/vim.json"
+      }
+    ]
+  }
+}

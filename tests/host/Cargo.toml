@@ -1,0 +1,18 @@
+[package]
+name = "loog-vim-host-test"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+loog-extension-host = { path = "../../.work/loog-sdk/crates/extension-host" }
+wasmtime = "50"
+
+[[test]]
+name = "vim"
+path = "vim.rs"
+
+[profile.dev]
+debug = 0

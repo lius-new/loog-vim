@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test and package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The version and target in rust-toolchain.toml.
+      - run: rustup toolchain install
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Release script tests
+        run: node --test scripts/register.test.mjs
+      # Builds the package and runs the engine's tests. The test in Loog's extension host
+      # needs a Loog checkout and is not run here.
+      - name: Build and test
+        run: node scripts/test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: dist/*.loogext
+          retention-days: 7

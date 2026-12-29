@@ -1,0 +1,22 @@
+// Normal mode takes its keys by capture (the context key `input.capture`). Only what
+// capture leaves to the key rules is listed here.
+{
+  "rules": [
+    {
+      "scope": "input_mode",
+      "when": "input_mode.owner == 'loog.vim' && input_mode.name == 'normal'",
+      "bind": {
+        "ctrl+r": {"do":"extension.key","with":"loog.vim.chord"},
+        "ctrl+[": {"do":"extension.key","with":"loog.vim.chord"}
+      }
+    },
+    {
+      "scope": "input_mode",
+      "when": "input_mode.owner == 'loog.vim' && input_mode.name == 'insert'",
+      "bind": {
+        "escape": {"do":"extension.key","with":"loog.vim.chord"},
+        "ctrl+[": {"do":"extension.key","with":"loog.vim.chord"}
+      }
+    }
+  ]
+}
