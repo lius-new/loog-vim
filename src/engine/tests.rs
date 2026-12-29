@@ -300,7 +300,7 @@ fn keys_that_are_the_applications_ask_for_its_commands() {
         (&["K"], "editor.hover"),
         (&["g", "t"], "pane.activate_next_item"),
         (&["ctrl+w", "v"], "pane.split_right"),
-        (&["ctrl+w", "h"], "workspace.activate_pane_left"),
+        (&["ctrl+w", "h"], "workspace.focus_left"),
         (&["ctrl+w", "ctrl+w"], "workspace.activate_next_pane"),
         (&["ctrl+o"], "pane.go_back"),
         (&[":", "v", "s", "enter"], "pane.split_right"),
@@ -391,6 +391,31 @@ fn page_keys_shift_arrows_and_ctrl_w_are_not_lost() {
     run(&mut vim, "|abc", "v<ctrl+w>");
     assert_eq!(
         vim.press("abc", 0, "l"),
-        Step::Command("workspace.activate_pane_right")
+        Step::Command("workspace.focus_right")
     );
+}
+
+#[test]
+fn commands_reach_the_rest_of_the_application() {
+    let mut vim = Vim::default();
+    let mut last = |line: &str| {
+        for key in line.chars() {
+            vim.press("", 0, &key.to_string());
+        }
+        vim.press("", 0, "enter")
+    };
+    assert_eq!(last(":Ex"), Step::Command("workspace.open_explorer"));
+    assert_eq!(last(":ls"), Step::Command("workspace.show_open_tabs"));
+    assert_eq!(
+        last(":action workspace.open_settings"),
+        Step::Run("workspace.open_settings".into())
+    );
+    assert_eq!(
+        vim.configure("nnoremap <space>t <cmd>term<cr>"),
+        0,
+        "<cmd> is a : line"
+    );
+    let mut vim = Vim::default();
+    run(&mut vim, "|", "<ctrl+w>");
+    assert_eq!(vim.press("", 0, "h"), Step::Command("workspace.focus_left"));
 }

@@ -2,6 +2,34 @@
 // what capture leaves to the key rules is listed here.
 {
   "rules": [
+    // Away from text: lists, menus, diffs, pages and the other parts of the window.
+    {
+      "scope": "navigate",
+      "when": "input_owner == 'loog.vim'",
+      "bind": {
+        "j": "navigate.down",
+        "k": "navigate.up",
+        "h": "navigate.left",
+        "l": "navigate.right",
+        "g g": "navigate.first",
+        "shift+g": "navigate.last",
+        "ctrl+d": "navigate.page_down",
+        "ctrl+u": "navigate.page_up",
+        "o": "navigate.activate",
+        "m": "navigate.open_menu",
+        "q": "navigate.back",
+        "g t": "pane.activate_next_item",
+        "g shift+t": "pane.activate_prev_item",
+        ":": "workspace.open_command_palette",
+        "/": "workspace.open_search",
+        "ctrl+w h": "workspace.focus_left",
+        "ctrl+w j": "workspace.focus_down",
+        "ctrl+w k": "workspace.focus_up",
+        "ctrl+w l": "workspace.focus_right",
+        "ctrl+w w": "workspace.activate_next_pane",
+        "ctrl+w q": "pane.close_active_item"
+      }
+    },
     {
       "scope": "input_mode",
       "when": "input_mode.owner == 'loog.vim' && input_mode.name == 'replace'",

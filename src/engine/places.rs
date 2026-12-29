@@ -198,10 +198,11 @@ impl Vim {
     /// The key after `ctrl+w`.
     pub(super) fn window_command(&mut self, key: char) -> Step {
         Step::Command(match key {
-            'h' => "workspace.activate_pane_left",
-            'j' => "workspace.activate_pane_down",
-            'k' => "workspace.activate_pane_up",
-            'l' => "workspace.activate_pane_right",
+            // Past the last pane, the part of the window that way.
+            'h' => "workspace.focus_left",
+            'j' => "workspace.focus_down",
+            'k' => "workspace.focus_up",
+            'l' => "workspace.focus_right",
             'w' | CTRL_W => "workspace.activate_next_pane",
             'v' => "pane.split_right",
             's' => "pane.split_down",

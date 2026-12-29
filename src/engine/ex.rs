@@ -136,6 +136,14 @@ impl Vim {
             "clo" | "close" => Step::Command("pane.close_active_item"),
             "bn" | "bnext" | "tabn" | "tabnext" => Step::Command("pane.activate_next_item"),
             "bp" | "bprevious" | "tabp" | "tabprevious" => Step::Command("pane.activate_prev_item"),
+            "e" | "edit" if rest.trim().is_empty() => Step::Command("symbols.toggle"),
+            "E" | "Ex" | "Explore" => Step::Command("workspace.open_explorer"),
+            "ls" | "buffers" | "b" | "buffer" => Step::Command("workspace.show_open_tabs"),
+            "term" | "terminal" => Step::Command("workspace.toggle_terminal"),
+            "grep" | "vimgrep" => Step::Command("workspace.open_search"),
+            "cope" | "copen" => Step::Command("workspace.toggle_problems"),
+            "G" | "Git" => Step::Command("workspace.toggle_source_control"),
+            "action" | "act" if !rest.trim().is_empty() => Step::Run(rest.trim().to_owned()),
             "s" | "substitute" => {
                 let (from, to) = range.unwrap_or((here, here));
                 let span = starts[from]..line_end(text, starts[to]);

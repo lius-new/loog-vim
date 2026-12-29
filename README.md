@@ -19,7 +19,13 @@ and the caret is a block outside Insert mode.
 | Commands | `:w` `:wa` `:q` `:q!` `:wq` `:x`, `:12` `:$`, `:s` `:%s` `:1,5s` (flags `g` `i` `c`), `:noh` `:set` `:map` `:source`; `Up` `Down` for earlier lines |
 | Marks | `ma` then `'a` `` `a `` (also `d'a`); `mA`–`mZ` also remember the file |
 | Jump back | `Ctrl+O` `Ctrl+I` |
-| Panes and tabs | `Ctrl+W` then `h` `j` `k` `l` `w` `v` `s` `c`; `gt` `gT`; `:sp` `:vs` `:close` `:bn` `:bp` |
+| Panes and tabs | `Ctrl+W` then `h` `j` `k` `l` `w` `v` `s` `c`; `gt` `gT`; `:sp` `:vs` `:close` `:bn` `:bp` `:ls` `:b` |
+| The rest of Loog | `Ctrl+W` `h` `j` `k` `l` past the last pane reaches the side bar, panels and Source Control; `:e` `:Ex` `:term` `:grep` `:copen` `:Git`; `:action <command id>` |
+| Away from the text | `j` `k` `h` `l` `gg` `G` `Ctrl+D` `Ctrl+U`, `Enter` or `o` to open, `m` for the menu, `q` or `Escape` back, `:` commands, `/` search |
+
+Away from the text means the file tree, search results, menus, diffs, the panels and Loog's
+own pages. Mappings written `<cmd>action workspace.toggle_terminal<cr>` reach the same
+commands from the editor. The terminal keeps every key for the shell; `` Ctrl+` `` leaves it.
 | Language server | `gd` `gD` `gy` `gI` `gr` `K` |
 | History | `u` `Ctrl+R` |
 

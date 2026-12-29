@@ -266,6 +266,12 @@ impl State {
                 }
                 None
             }
+            Step::Run(name) => {
+                if commands::execute(&format!("host.{name}"), "").is_err() {
+                    self.vim.say(&format!("Cannot run {name}"));
+                }
+                None
+            }
             Step::Window(window) => Some(match window {
                 Window::Open { path, line, column } => Action::Open(Place {
                     path,

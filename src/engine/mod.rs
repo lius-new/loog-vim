@@ -71,6 +71,8 @@ pub enum Step {
     Window(Window),
     /// An application command, without `host.`.
     Command(&'static str),
+    /// `:action`: an application command the person named.
+    Run(String),
     /// `:source`: the document is a vimrc.
     Source,
     /// `.` and `@`: press these, without mapping them.

@@ -63,6 +63,8 @@ fn keys(written: &str, leader: &str) -> Option<Vec<String>> {
                     "lt" => "<".to_owned(),
                     "bar" => "|".to_owned(),
                     "leader" => leader.to_owned(),
+                    // `<cmd>…<cr>` is a `:` line.
+                    "cmd" => ":".to_owned(),
                     control
                         if control.len() == 3
                             && control.starts_with("c-")

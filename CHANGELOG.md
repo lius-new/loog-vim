@@ -11,5 +11,8 @@
   and a vimrc with `:source`.
 - Marks (also across files), `Ctrl+O` and `Ctrl+I`, panes and tabs, and `gd` `gr` `K` for
   the language server.
+- Vim keys away from the text: the file tree, search results, menus, diffs and pages.
+  `Ctrl+W` reaches the side bar and panels, and `:e` `:Ex` `:ls` `:term` `:action` reach
+  the rest of Loog. Needs a Loog with the `navigate` key scope.
 - The mode in the status bar opens a menu of options.
 - A block caret outside Insert mode, `zt` `zz` `zb`, `Ctrl+D` and `Ctrl+U`.
