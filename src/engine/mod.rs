@@ -277,6 +277,7 @@ impl Vim {
             }
         };
         match key {
+            "ctrl+w" => delete_word_before(text, caret),
             "escape" | "ctrl+[" => {
                 self.mode = Mode::Normal;
                 let caret = if caret > line_start(text, caret) {
@@ -300,6 +301,20 @@ impl Vim {
 
     /// Normal and Visual mode.
     fn normal(&mut self, text: &str, caret: usize, key: &str) -> Step {
+        // Shift and a key that moves selects, as it does without Vim.
+        if let Some(moving) = key.strip_prefix("shift+")
+            && matches!(
+                moving,
+                "left" | "right" | "up" | "down" | "home" | "end" | "pageup" | "pagedown"
+            )
+        {
+            self.pending.clear();
+            if !self.visual() {
+                let caret = floor(text, caret);
+                self.start_visual(caret, Mode::Visual);
+            }
+            return self.normal(text, self.cursor, moving);
+        }
         let key = match key {
             "escape" | "ctrl+[" => {
                 self.pending.clear();
@@ -312,7 +327,13 @@ impl Vim {
             }
             "ctrl+d" | "ctrl+u" => {
                 self.pending.clear();
-                return self.half_page(text, caret, key == "ctrl+d");
+                let half = self.view_rows() / 2;
+                return self.page(text, caret, key == "ctrl+d", half);
+            }
+            "pageup" | "pagedown" => {
+                self.pending.clear();
+                let whole = self.view_rows().saturating_sub(1);
+                return self.page(text, caret, key == "pagedown", whole);
             }
             "ctrl+r" => {
                 self.pending.clear();
@@ -366,24 +387,50 @@ impl Vim {
         }
     }
 
-    fn half_page(&mut self, text: &str, caret: usize, down: bool) -> Step {
-        let rows = if self.rows == 0 { 30 } else { self.rows };
+    /// Lines the view shows, as far as is known.
+    fn view_rows(&self) -> usize {
+        if self.rows == 0 { 30 } else { self.rows }
+    }
+
+    fn page(&mut self, text: &str, caret: usize, down: bool, lines: usize) -> Step {
         let from = if self.visual() { self.cursor } else { caret };
         let key = if down { 'j' } else { 'k' };
         let mut none = std::iter::empty();
-        let Some(Some((to, _))) = self.motion(
-            text,
-            floor(text, from),
-            key,
-            Some((rows / 2).max(1)),
-            &mut none,
-        ) else {
+        let Some(Some((to, _))) =
+            self.motion(text, floor(text, from), key, Some(lines.max(1)), &mut none)
+        else {
             return Step::Nothing;
         };
         self.cursor = normal_caret(text, to);
         self.reveal = Some(Reveal::Center);
         moved(self.cursor)
     }
+}
+
+/// `Ctrl+W` of Insert mode: the blanks and the word before the caret, or the line break
+/// when the caret starts its line.
+fn delete_word_before(text: &str, caret: usize) -> Step {
+    let start = line_start(text, caret);
+    let mut from = caret;
+    if from == start {
+        if let Some(previous) = previous_line(text, from) {
+            from = line_end(text, previous);
+        }
+    } else {
+        while from > start && blank_at(text, before(text, from)) {
+            from = before(text, from);
+        }
+        if from > start {
+            let kind = class_at(text, before(text, from), false);
+            while from > start && class_at(text, before(text, from), false) == kind {
+                from = before(text, from);
+            }
+        }
+    }
+    if from == caret {
+        return Step::Nothing;
+    }
+    change(from..caret, String::new(), from)
 }
 
 /// The count before a command, leaving the first key after it in `key`.

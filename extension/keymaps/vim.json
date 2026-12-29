@@ -6,6 +6,7 @@
       "scope": "input_mode",
       "when": "input_mode.owner == 'loog.vim' && input_mode.name == 'replace'",
       "bind": {
+        "ctrl+w": {"do":"extension.key","with":"loog.vim.chord"},
         "ctrl+[": {"do":"extension.key","with":"loog.vim.chord"}
       }
     },
@@ -29,6 +30,7 @@
       "scope": "input_mode",
       "when": "input_mode.owner == 'loog.vim' && input_mode.name == 'visual'",
       "bind": {
+        "ctrl+w": {"do":"extension.key","with":"loog.vim.chord"},
         "ctrl+v": {"do":"extension.key","with":"loog.vim.chord"},
         "ctrl+d": {"do":"extension.key","with":"loog.vim.chord"},
         "ctrl+u": {"do":"extension.key","with":"loog.vim.chord"},
@@ -39,6 +41,7 @@
       "scope": "input_mode",
       "when": "input_mode.owner == 'loog.vim' && input_mode.name == 'insert'",
       "bind": {
+        "ctrl+w": {"do":"extension.key","with":"loog.vim.chord"},
         "escape": {"do":"extension.key","with":"loog.vim.chord"},
         "ctrl+[": {"do":"extension.key","with":"loog.vim.chord"}
       }

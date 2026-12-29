@@ -10,11 +10,11 @@ and the caret is a block outside Insert mode.
 | Operators | `d` `c` `y` `>` `<` `=` `gu` `gU` `g~` with a motion, a search or a text object; doubled for lines |
 | Text objects | `iw` `aw`, quotes, `()` `[]` `{}` `<>`, `ip` `is` `it` and their `a` forms |
 | Change | `x` `X` `s` `S` `D` `C` `Y` `r` `R` `~` `J` `gJ` `p` `P`, `Ctrl+A` `Ctrl+X` |
-| Insert | `i` `a` `I` `A` `o` `O`, `Escape` or `Ctrl+[` |
+| Insert | `i` `a` `I` `A` `o` `O`, `Escape` or `Ctrl+[`; `Ctrl+W` deletes the word before the caret |
 | Visual | `v` `V` `Ctrl+V` `gv`; then a motion or text object, `o`, `d` `x` `c` `s` `y` `D` `C` `Y` `p` `r` `~` `u` `U` `J` `>` `<` `=`; in a block also `I` `A` |
 | Repeat | `.`, `qa` … `q`, `@a` `@@` |
 | Registers | `"a`–`"z`, `"+` or `"*` for the system clipboard, `"_` to keep nothing |
-| View | `zt` `zz` `zb`, `Ctrl+D` `Ctrl+U` |
+| View | `zt` `zz` `zb`, `Ctrl+D` `Ctrl+U`, `PageUp` `PageDown`; `Shift` with a moving key selects |
 | Search | `/` `?`, `n` `N`, `*` `#`, with the matches marked; `d/x` |
 | Commands | `:w` `:wa` `:q` `:q!` `:wq` `:x`, `:12` `:$`, `:s` `:%s` `:1,5s` (flags `g` `i` `c`), `:noh` `:set` `:map` `:source`; `Up` `Down` for earlier lines |
 | Marks | `ma` then `'a` `` `a `` (also `d'a`); `mA`–`mZ` also remember the file |

@@ -5,6 +5,7 @@
 - Normal, Insert, Visual, Visual block and Replace modes: motions, operators, text
   objects, counts, undo.
 - `.` and macros (`q` `@`), indenting and changing case, `Ctrl+A` `Ctrl+X`.
+- `PageUp`, `PageDown`, `Shift` with the arrows, and `Ctrl+W` in Insert mode.
 - Named registers and the system clipboard (`"+`).
 - Searching (`/` `?` `n` `N` `*` `#`), `:` commands including `:s` with confirming, command history, saving and closing,
   and a vimrc with `:source`.

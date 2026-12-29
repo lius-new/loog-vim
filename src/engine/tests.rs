@@ -379,3 +379,18 @@ fn insert_mappings_leave_insert_mode() {
     assert!(matches!(step, Step::Change { caret: 1, .. }));
     assert_eq!(vim.mode, Mode::Normal);
 }
+
+#[test]
+fn page_keys_shift_arrows_and_ctrl_w_are_not_lost() {
+    check("|a\nb\nc", "<pagedown>", "a\nb\n|c");
+    check("a\nb\n|c", "<pageup>", "|a\nb\nc");
+    check("|abcd", "<shift+right><shift+right>d", "|d");
+    check("|one two", "A<ctrl+w><escape>", "one| ");
+    check("|a\nb", "ji<ctrl+w><escape>", "|ab");
+    let mut vim = Vim::default();
+    run(&mut vim, "|abc", "v<ctrl+w>");
+    assert_eq!(
+        vim.press("abc", 0, "l"),
+        Step::Command("workspace.activate_pane_right")
+    );
+}

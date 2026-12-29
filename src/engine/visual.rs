@@ -90,6 +90,10 @@ impl Vim {
             }
         }
         let step = match key {
+            CTRL_W => {
+                let to = keys.next()?;
+                self.window_command(to)
+            }
             '>' | '<' => {
                 self.leave_visual();
                 let first = line_start(text, range.start);
