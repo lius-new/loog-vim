@@ -2,9 +2,11 @@
 
 ## 0.1.0
 
-- Normal, Insert and Visual modes: motions, operators, text objects, counts, undo.
+- Normal, Insert, Visual, Visual block and Replace modes: motions, operators, text
+  objects, counts, undo.
+- `.` and macros (`q` `@`), indenting and changing case, `Ctrl+A` `Ctrl+X`.
 - Named registers and the system clipboard (`"+`).
-- Searching (`/` `?` `n` `N` `*` `#`), `:` commands including `:s`, saving and closing,
+- Searching (`/` `?` `n` `N` `*` `#`), `:` commands including `:s` with confirming, command history, saving and closing,
   and a vimrc with `:source`.
 - Marks (also across files), `Ctrl+O` and `Ctrl+I`, panes and tabs, and `gd` `gr` `K` for
   the language server.

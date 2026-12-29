@@ -82,6 +82,21 @@ impl Vim {
         }
     }
 
+    /// Where the `times`th match of the last search is from `from`.
+    pub(super) fn next_match(
+        &self,
+        text: &str,
+        from: usize,
+        against: bool,
+        times: usize,
+    ) -> Option<usize> {
+        let last = self.last_search.as_ref()?;
+        let regex = self.regex(&last.pattern)?;
+        (0..times.min(1000)).try_fold(floor(text, from), |at, _| {
+            self.find_from(text, at, &regex, last.forward != against)
+        })
+    }
+
     pub(super) fn search(&mut self, text: &str, caret: usize, typed: &str, forward: bool) -> Step {
         let pattern = if typed.is_empty() {
             self.last_search.as_ref().map(|last| last.pattern.clone())
@@ -92,6 +107,16 @@ impl Vim {
             return Step::Nothing;
         };
         self.last_search = Some(Search { pattern, forward });
+        if let Some((operator, from)) = self.line_operator.take() {
+            return match self.next_match(text, from, false, 1) {
+                Some(to) => self.apply(text, operator, from.min(to)..from.max(to)),
+                None => {
+                    self.message = Some("Pattern not found".into());
+                    Step::Nothing
+                }
+            };
+        }
+        self.push_jump(text, caret);
         self.jump(text, caret, false, 1)
     }
 
@@ -102,12 +127,7 @@ impl Vim {
         };
         self.marked = true;
         let from = if self.visual() { self.cursor } else { caret };
-        let found = self.regex(&last.pattern).and_then(|regex| {
-            (0..times.min(1000)).try_fold(floor(text, from), |at, _| {
-                self.find_from(text, at, &regex, last.forward != against)
-            })
-        });
-        let Some(at) = found else {
+        let Some(at) = self.next_match(text, from, against, times) else {
             self.message = Some(format!("Pattern not found: {}", last.pattern));
             return Step::Nothing;
         };

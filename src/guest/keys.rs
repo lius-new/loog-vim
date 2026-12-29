@@ -38,6 +38,51 @@ impl State {
         }
     }
 
+    /// The selections a change leaves, the primary one first.
+    fn selections(
+        &self,
+        edits: &[(std::ops::Range<usize>, String)],
+        carets: Option<Vec<usize>>,
+        primary: (usize, usize, bool),
+    ) -> Vec<Caret> {
+        let caret = |start: usize, end: usize, reversed| Caret {
+            range: Range {
+                start: start as u64,
+                end: end as u64,
+            },
+            reversed,
+        };
+        // Offsets in the text before the edits, moved to where they leave them.
+        if let Some(carets) = carets {
+            return carets
+                .into_iter()
+                .map(|at| {
+                    let at = edits
+                        .iter()
+                        .filter(|(range, _)| range.end <= at && range.start < at)
+                        .fold(at as isize, |at, (range, new)| {
+                            at + new.len() as isize - range.len() as isize
+                        }) as usize;
+                    caret(at, at, false)
+                })
+                .collect();
+        }
+        let (start, end, reversed) = primary;
+        let mut selections = vec![caret(start, end, reversed)];
+        if let Some((_, _, text)) = &self.text
+            && edits.is_empty()
+        {
+            selections.extend(
+                self.vim
+                    .block(text)
+                    .into_iter()
+                    .filter(|row| (row.start, row.end) != (start, end))
+                    .map(|row| caret(row.start, row.end, reversed)),
+            );
+        }
+        selections
+    }
+
     /// The selection the editor should show once `edits` are made.
     fn target(
         &self,
@@ -105,6 +150,57 @@ impl State {
         self.send(document, lifecycle, version, step, before, key, retried);
     }
 
+    /// Looks for a mapping of Insert mode at the end of what was typed.
+    pub(super) fn listen(&mut self) {
+        if !self.vim.listens() {
+            self.heard = None;
+            return;
+        }
+        if self.pending.is_some() || !self.queue.is_empty() {
+            return;
+        }
+        let Some(document) = self.focused else {
+            return;
+        };
+        let Some(&(lifecycle, version)) = self.documents.get(&document) else {
+            return;
+        };
+        // Only a character just typed: the text changed and the caret went one on. So
+        // the caret can be put after what a mapping names without it being taken.
+        let caret = self.caret;
+        if self.heard.is_some_and(|heard| heard.2 == caret) {
+            return;
+        }
+        let Some((then, at, from)) = self.heard.replace((document, version, caret)) else {
+            return;
+        };
+        if then != document || at == version || self.read(document, version).is_err() {
+            return;
+        }
+        let Some((_, version, text)) = &self.text else {
+            return;
+        };
+        if text
+            .get(from..caret)
+            .is_none_or(|typed| typed.chars().count() != 1)
+        {
+            return;
+        }
+        let version = *version;
+        let before = self.vim.clone();
+        if let Some(step) = self.vim.typed_escape(text, self.caret) {
+            self.send(
+                document,
+                lifecycle,
+                version,
+                step,
+                before,
+                String::new(),
+                true,
+            );
+        }
+    }
+
     /// Sends what a step asks of the document.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn send(
@@ -136,10 +232,30 @@ impl State {
             }
         }
         let mut paste = false;
+        let mut view = None;
         let mut edits = Vec::new();
         let mut history = false;
+        // Visual block and inserting on several lines have a caret for each.
+        let carets = self.vim.take_carets();
         let action = match step {
             Step::Nothing => None,
+            // What they play is not mapped again.
+            Step::Keys(keys) => {
+                for key in keys.into_iter().rev() {
+                    self.queue.push_front((key, false, true));
+                }
+                None
+            }
+            // A write that changes nothing answers with what the view shows.
+            Step::ViewLine(which) => {
+                view = Some(which);
+                Some(Action::Change(Change {
+                    edits: Vec::new(),
+                    selections: Vec::new(),
+                    reveal: None,
+                    group: None,
+                }))
+            }
             Step::Source => {
                 self.source();
                 None
@@ -189,13 +305,7 @@ impl State {
                                 text: new.clone(),
                             })
                             .collect(),
-                        selections: vec![Caret {
-                            range: Range {
-                                start: start as u64,
-                                end: end as u64,
-                            },
-                            reversed,
-                        }],
+                        selections: self.selections(&edits, carets, (start, end, reversed)),
                         reveal: reveal.map(|reveal| match reveal {
                             Reveal::Top => write::Reveal::Top,
                             Reveal::Center => write::Reveal::Center,
@@ -220,6 +330,9 @@ impl State {
             }
         };
         let left_insert = before.mode == Mode::Insert && self.vim.mode != Mode::Insert;
+        if let Some(key) = self.vim.take_follow() {
+            self.queue.push_front((key, false, true));
+        }
         // The mode or what the status bar says.
         let turned = before.mode != self.vim.mode || before.status() != self.vim.status();
         let Some(action) = action else {
@@ -243,6 +356,7 @@ impl State {
                     edits,
                     history,
                     paste,
+                    view,
                     retried,
                 });
                 // The keys after Escape have to be captured at once. Typing goes back to

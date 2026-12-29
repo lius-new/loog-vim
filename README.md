@@ -1,20 +1,22 @@
 # Vim
 
-Vim's Normal, Insert and Visual modes for Loog. **Vim: Toggle** turns it on and off; it stays that
+Vim's Normal, Insert, Visual, Visual block and Replace modes for Loog. **Vim: Toggle** turns it on and off; it stays that
 way the next time Loog starts. The status bar shows the mode,
 and the caret is a block outside Insert mode.
 
 | Kind | Keys |
 | --- | --- |
-| Move | `h` `j` `k` `l`, `w` `b` `e` `W` `B` `E`, `0` `^` `$`, `+` `-`, `gg` `G`, `f` `F` `t` `T` `;` `,`, `%`, `{` `}` |
-| Operators | `d` `c` `y` with a motion or `iw` `aw` `i(` `a{` `i"` and the like; `dd` `cc` `yy` |
-| Change | `x` `X` `s` `S` `D` `C` `Y` `r` `~` `J` `p` `P` |
+| Move | `h` `j` `k` `l`, `w` `b` `e` `W` `B` `E`, `0` `^` `$`, `+` `-`, `gg` `G`, `H` `M` `L`, `f` `F` `t` `T` `;` `,`, `%`, `{` `}` |
+| Operators | `d` `c` `y` `>` `<` `=` `gu` `gU` `g~` with a motion, a search or a text object; doubled for lines |
+| Text objects | `iw` `aw`, quotes, `()` `[]` `{}` `<>`, `ip` `is` `it` and their `a` forms |
+| Change | `x` `X` `s` `S` `D` `C` `Y` `r` `R` `~` `J` `gJ` `p` `P`, `Ctrl+A` `Ctrl+X` |
 | Insert | `i` `a` `I` `A` `o` `O`, `Escape` or `Ctrl+[` |
-| Visual | `v` `V`; then a motion or text object, `o`, `d` `x` `c` `s` `y` `D` `C` `Y` `p` `r` `~` `u` `U` `J` |
+| Visual | `v` `V` `Ctrl+V` `gv`; then a motion or text object, `o`, `d` `x` `c` `s` `y` `D` `C` `Y` `p` `r` `~` `u` `U` `J` `>` `<` `=`; in a block also `I` `A` |
+| Repeat | `.`, `qa` … `q`, `@a` `@@` |
 | Registers | `"a`–`"z`, `"+` or `"*` for the system clipboard, `"_` to keep nothing |
 | View | `zt` `zz` `zb`, `Ctrl+D` `Ctrl+U` |
-| Search | `/` `?`, `n` `N`, `*` `#`, with the matches marked |
-| Commands | `:w` `:wa` `:q` `:q!` `:wq` `:x`, `:12` `:$`, `:s` `:%s` `:1,5s` (flags `g` `i`), `:noh` `:set` `:map` `:source` |
+| Search | `/` `?`, `n` `N`, `*` `#`, with the matches marked; `d/x` |
+| Commands | `:w` `:wa` `:q` `:q!` `:wq` `:x`, `:12` `:$`, `:s` `:%s` `:1,5s` (flags `g` `i` `c`), `:noh` `:set` `:map` `:source`; `Up` `Down` for earlier lines |
 | Marks | `ma` then `'a` `` `a `` (also `d'a`); `mA`–`mZ` also remember the file |
 | Jump back | `Ctrl+O` `Ctrl+I` |
 | Panes and tabs | `Ctrl+W` then `h` `j` `k` `l` `w` `v` `s` `c`; `gt` `gT`; `:sp` `:vs` `:close` `:bn` `:bp` |
@@ -41,21 +43,26 @@ Loog does not let an extension read your home folder, so open your vimrc in Loog
 
 - `set` with `ignorecase`, `smartcase`, `hlsearch`, `clipboard=unnamed` or `unnamedplus`,
   and their `no` forms
+- `set` with `shiftwidth`, `expandtab` and `noexpandtab`; without them `>` `<` follow the
+  indentation the file already has
+- `imap` `inoremap` of typed characters to `<Esc>`, such as `imap jk <Esc>`
 - `let mapleader`
 - `map` `noremap` `nmap` `nnoremap` `vmap` `vnoremap` `xmap` `xnoremap`
 
 Mappings are never applied again to what they produce. A mapping that another one starts
-with wins at once; there is no timeout. Insert mode mappings (such as `imap jk <Esc>`) and
-most `ctrl+` keys cannot be mapped. The status bar says how many lines were not understood.
+with wins at once; there is no timeout. The status bar says how many lines were not
+understood.
 
+Differences from Vim:
 
-Not there yet: Visual block (`Ctrl+V` stays paste), `.`, marks, macros, `>` `<`
-indentation, searching as the target of an operator (`d/x`), confirming substitutions, and
-moving through command history.
-
-`Ctrl+O` and `Ctrl+I` go through Loog's own history of places, which does not record every
-Vim jump. A mark keeps its line number, so lines added above it move what it points at. A
-marked file opens only when it is in one of the window's folders.
+- Insert mode is typed into Loog's editor. The only Insert mappings are those that leave it,
+  and `.` and macros repeat what was typed as it reads when the insert ends, not every key.
+- Only the `ctrl+` keys listed above reach Vim; mapping others does nothing.
+- Visual block has no `$`-ragged insert, and typing over several lines uses Loog's carets.
+- `=` leaves the lines selected after asking the language's formatter.
+- A mark follows its line's text when lines are added above; a changed line keeps the
+  line number. A marked file opens only when it is in one of the window's folders.
+- Past the jumps Vim made, `Ctrl+O` and `Ctrl+I` go on through Loog's own history.
 
 Patterns are written Vim's usual way (`\<` `\>` `\(` `\)` `\|` `\+`); Vim's other
 special atoms are not supported.

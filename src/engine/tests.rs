@@ -18,18 +18,33 @@ fn run(vim: &mut Vim, marked: &str, keys: &str) -> String {
                 c.to_string()
             }
         };
-        if let Step::Change {
-            edits, caret: to, ..
-        } = vim.press(&text, caret, &key)
-        {
-            for (range, new) in edits {
-                text.replace_range(range, &new);
-            }
-            caret = to;
-        }
+        press(vim, &mut text, &mut caret, &key);
     }
     text.insert(caret, '|');
     text
+}
+
+/// Presses one key, and those it plays.
+fn press(vim: &mut Vim, text: &mut String, caret: &mut usize, key: &str) {
+    match vim.press(text, *caret, key) {
+        Step::Change {
+            mut edits,
+            caret: to,
+            ..
+        } => {
+            edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+            for (range, new) in edits {
+                text.replace_range(range, &new);
+            }
+            *caret = to;
+        }
+        Step::Keys(keys) => {
+            for key in keys {
+                press(vim, text, caret, &key);
+            }
+        }
+        _ => {}
+    }
 }
 
 #[track_caller]
@@ -238,7 +253,7 @@ fn ex_commands_go_to_lines_substitute_and_ask_the_window() {
 fn a_vimrc_sets_options_and_mappings() {
     let mut vim = Vim::default();
     let failed = vim.configure(
-        "\" comment\nlet mapleader = \" \"\nset ic clipboard=unnamed\nnnoremap <leader>w :w<CR>\nimap jk <Esc>",
+        "\" comment\nlet mapleader = \" \"\nset ic clipboard=unnamed\nnnoremap <leader>w :w<CR>\nimap jk dd",
     );
     assert_eq!(failed, 1);
     assert_eq!(vim.mapped(" "), Mapped::Wait);
@@ -295,4 +310,72 @@ fn keys_that_are_the_applications_ask_for_its_commands() {
         assert_eq!(last, Some(Step::Command(command)), "{keys:?}");
     }
     check("a\nb|c", "gg", "|a\nbc");
+}
+
+#[test]
+fn dot_and_macros_play_keys_again() {
+    check("|one two three", "dw.", "|three");
+    check("|aaaa", "x3.", "|");
+    check("|ab\nab", "cwxy<escape>j0.", "xy\nx|y");
+    check("|a\nb\nc", "qqI- <escape>jq2@q", "- a\n- b\n-| c");
+    check("|1 1 1", "qa<ctrl+a>wq@a@@", "2 2 |2");
+}
+
+#[test]
+fn lines_are_indented_recased_and_numbers_counted() {
+    check("|a\nb", ">>", "    |a\nb");
+    check("|a\n  b\nc", ">j", "  |a\n    b\nc");
+    check("    |a\n    b", "<j", "|a\nb");
+    check("|a\nb", "Vj>", "    |a\n    b");
+    check("|abc def", "gUiw", "|ABC def");
+    check("|ABC", "guu", "|abc");
+    check("|x -1 y", "<ctrl+a>", "x |0 y");
+    check("|v009", "<ctrl+a>", "v01|0");
+    check("|a\nb", "gJ", "a|b");
+    check("|abc", "Rxy<escape>", "x|yc");
+    check("|abc", "Rxy<backspace><escape>", "|xbc");
+}
+
+#[test]
+fn text_objects_reach_paragraphs_sentences_and_tags() {
+    check("a\n|b\n\nc", "dip", "|\nc");
+    check("a\n|b\n\nc", "dap", "|c");
+    check("One. Tw|o. Three.", "das", "One. |Three.");
+    check("<a><b>x|y</b></a>", "dit", "<a><b>|</b></a>");
+    check("<a><b>x|y</b></a>", "dat", "<a>|</a>");
+    check("<in|t>", "di<", "<|>");
+}
+
+#[test]
+fn a_visual_block_takes_columns() {
+    check("|abc\ndef\nghi", "<ctrl+v>jjld", "|c\nf\ni");
+    check("a|bc\ndef", "<ctrl+v>jr-", "a|-c\nd-f");
+    check("|ab\ncd", "<ctrl+v>jy$p", "ab|a\ncdc");
+    let mut vim = Vim::default();
+    run(&mut vim, "|ab\ncd", "<ctrl+v>j");
+    let Step::Change { .. } = vim.press("ab\ncd", 3, "I") else {
+        panic!("inserting");
+    };
+    assert_eq!(vim.take_carets(), Some(vec![0, 3]));
+    assert_eq!(vim.mode, Mode::Insert);
+}
+
+#[test]
+fn searches_are_targets_questions_and_history() {
+    check("|one two three", "d/three<enter>", "|three");
+    check("|one two one two", "/two<enter>0dn", "|two one two");
+    check("|a a a", ":%s/a/b/gc<enter>ynay", "b a |b");
+    check("|a a a", ":%s/a/b/gc<enter>a", "b b |b");
+    check("|a\nb", "/b<enter>gg/<up><enter>", "a\n|b");
+    check("|a\nb\nc", "Gggjj<ctrl+o>", "|a\nb\nc");
+}
+
+#[test]
+fn insert_mappings_leave_insert_mode() {
+    let mut vim = Vim::default();
+    assert_eq!(vim.configure("inoremap jk <Esc>\nset sw=2 noet"), 0);
+    run(&mut vim, "|", "i");
+    let step = vim.typed_escape("abjk", 4).expect("mapped");
+    assert!(matches!(step, Step::Change { caret: 1, .. }));
+    assert_eq!(vim.mode, Mode::Normal);
 }

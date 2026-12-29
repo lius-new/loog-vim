@@ -27,6 +27,28 @@ impl State {
         );
     }
 
+    /// Moves to the line of the view `H`, `M` or `L` asked for.
+    fn view(&mut self, pending: Pending, which: char, top: usize, rows: usize) {
+        let Some(&(lifecycle, _)) = self.documents.get(&pending.document) else {
+            return;
+        };
+        let Some((_, version, text)) = &self.text else {
+            return;
+        };
+        let version = *version;
+        let before = self.vim.clone();
+        let step = self.vim.viewed(text, which, top, rows);
+        self.send(
+            pending.document,
+            lifecycle,
+            version,
+            step,
+            before,
+            pending.key,
+            pending.retried,
+        );
+    }
+
     pub(super) fn outcome(&mut self, ticket: u64, status: Status) {
         if self.pending.as_ref().is_none_or(|p| p.ticket != ticket) {
             return;
@@ -44,6 +66,11 @@ impl State {
                 self.vim.set_rows(applied.rows as usize);
                 if pending.paste {
                     self.paste(pending, applied.clipboard.unwrap_or_default());
+                    return;
+                }
+                if let Some(which) = pending.view {
+                    let (top, rows) = (applied.top as usize, applied.rows as usize);
+                    self.view(pending, which, top, rows);
                     return;
                 }
                 let known = self.documents.get(&pending.document).map_or(0, |d| d.1);

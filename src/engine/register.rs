@@ -8,6 +8,8 @@ pub(super) struct Register {
     pub(super) text: String,
     /// Whole lines, each with its line break.
     pub(super) lines: bool,
+    /// The lines of a visual block.
+    pub(super) block: bool,
 }
 
 /// A `p` waiting for the clipboard's text.
@@ -38,8 +40,23 @@ impl Vim {
         Some(())
     }
 
+    pub(super) fn store_block(&mut self, text: String) {
+        self.keep(Register {
+            text,
+            lines: false,
+            block: true,
+        });
+    }
+
     pub(super) fn store(&mut self, text: String, lines: bool) {
-        let register = Register { text, lines };
+        self.keep(Register {
+            text,
+            lines,
+            block: false,
+        });
+    }
+
+    fn keep(&mut self, register: Register) {
         match self.chosen {
             Some('_') => return,
             Some(_) if clipboard(self.chosen) => {
@@ -76,6 +93,7 @@ impl Vim {
         let register = Register {
             lines: clipboard.ends_with('\n'),
             text: clipboard.replace('\n', newline(text)),
+            block: false,
         };
         self.put_register(
             text,

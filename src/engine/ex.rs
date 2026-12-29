@@ -109,6 +109,7 @@ impl Vim {
             let Some((_, to)) = range else {
                 return Step::Nothing;
             };
+            self.push_jump(text, caret);
             self.column = None;
             return moved(first_non_blank(text, starts[to]));
         }
@@ -154,10 +155,6 @@ impl Vim {
             self.message = Some("Write it as :s/pattern/replacement/".into());
             return Step::Nothing;
         };
-        if flags.contains('c') {
-            self.message = Some("Confirming each replacement is not supported".into());
-            return Step::Nothing;
-        }
         let pattern = match (pattern.is_empty(), &self.last_search) {
             (true, Some(last)) => last.pattern.clone(),
             _ => pattern,
@@ -172,6 +169,9 @@ impl Vim {
             return Step::Nothing;
         };
         let with = replacement(&with, newline(text));
+        if flags.contains('c') {
+            return self.confirming(text, regex, with, flags.contains('g'), span);
+        }
         let each = if flags.contains('g') { 0 } else { 1 };
         let (mut out, mut count, mut last) = (String::new(), 0, 0);
         for line in text[span.clone()].split_inclusive('\n') {

@@ -52,6 +52,8 @@ struct Window {
     clipboard: String,
     /// The last selection written, `(start, end)`.
     selected: (usize, usize),
+    /// How many selections the last write left.
+    carets: usize,
     /// The ranges last marked.
     marked: Vec<(u64, u64)>,
     /// What was asked of the window besides edits, in order.
@@ -91,11 +93,14 @@ impl Window {
                             self.text.replace_range(range, &edit.text);
                             self.version += 1;
                         }
-                        let range = &change.selections[0].range;
-                        self.caret = range.start as usize;
-                        self.selected = (self.caret, range.end as usize);
                         self.groups.push(change.group);
-                        selections = change.selections;
+                        // No selections asks only what the view shows.
+                        if let Some(primary) = change.selections.first() {
+                            self.caret = primary.range.start as usize;
+                            self.selected = (self.caret, primary.range.end as usize);
+                            self.carets = change.selections.len();
+                            selections = change.selections;
+                        }
                         self.publish();
                     }
                     WriteAction::Copy(text) => self.clipboard = text,
@@ -114,6 +119,7 @@ impl Window {
                         version: self.version,
                         selections,
                         rows: 20,
+                        top: 0,
                         clipboard,
                     }),
                 );
@@ -133,6 +139,7 @@ fn vim_captures_keys_and_edits_through_writes() {
         groups: Vec::new(),
         clipboard: String::new(),
         selected: (0, 0),
+        carets: 0,
         marked: Vec::new(),
         asked: Vec::new(),
     };
@@ -284,6 +291,63 @@ fn vim_captures_keys_and_edits_through_writes() {
     window.press(&["Q"]);
     assert_eq!(window.asked, ["save"]);
 
+    // `.` and macros play keys again, and a visual block has a caret for each line.
+    window.text = "abc\ndef\nghi\n".into();
+    window.version += 1;
+    window.publish();
+    window
+        .instance
+        .dispatch(&[Inbound::DocumentChanged(DocumentChange {
+            document: 1,
+            lifecycle: 1,
+            from_version: window.version - 1,
+            to_version: window.version,
+            edits: 1,
+        })])
+        .unwrap();
+    window
+        .instance
+        .deliver_selection(Some(1), vec![(0, 0, false)]);
+    window.instance.dispatch(&[]).unwrap();
+    window.press(&["x", "."]);
+    assert_eq!(window.text, "c\ndef\nghi\n");
+    window.press(&["q", "a", "j", "x", "q", "@", "a"]);
+    assert_eq!(window.text, "c\nef\nhi\n");
+    window.press(&["g", "g", "ctrl+v", "j", "j"]);
+    assert_eq!(window.carets, 3);
+    window.press(&["d"]);
+    assert_eq!(window.text, "\nf\ni\n");
+    // `L` asks what the view shows, then goes to its last line.
+    window.press(&["L"]);
+    assert_eq!(window.caret, 3);
+
+    // `imap jk <Esc>` is heard in what the editor was given.
+    let retype = |window: &mut Window, text: &str| {
+        window.text = text.into();
+        window.version += 1;
+        window.publish();
+        window
+            .instance
+            .dispatch(&[Inbound::DocumentChanged(DocumentChange {
+                document: 1,
+                lifecycle: 1,
+                from_version: window.version - 1,
+                to_version: window.version,
+                edits: 1,
+            })])
+            .unwrap();
+    };
+    retype(&mut window, "imap jk <Esc>\n");
+    window.press(&[":", "s", "o", "u", "r", "c", "e", "enter", "g", "g", "i"]);
+    for (text, at) in [("jimap jk <Esc>\n", 1), ("jkimap jk <Esc>\n", 2)] {
+        retype(&mut window, text);
+        window
+            .instance
+            .deliver_selection(Some(1), vec![(at, at, false)]);
+        window.press(&[]);
+    }
+    assert_eq!(window.text, "imap jk <Esc>\n");
+
     // `gd` runs the application's command.
     window.press(&["g", "d"]);
     let calls: Vec<String> = window
@@ -298,7 +362,7 @@ fn vim_captures_keys_and_edits_through_writes() {
     assert_eq!(calls, ["host.editor.go_to_definition"]);
 
     // A capital mark in another file asks for that file to be opened.
-    window.press(&["m", "A"]);
+    window.press(&["g", "g", "m", "A"]);
     let mut other = document(2, "elsewhere\n");
     other.reference.path = "/project/b.txt".into();
     let reference = other.reference.clone();

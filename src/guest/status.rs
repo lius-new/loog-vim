@@ -16,6 +16,8 @@ fn words(mode: Mode, status: Option<String>) -> String {
             Mode::Insert => "-- INSERT --",
             Mode::Visual => "-- VISUAL --",
             Mode::VisualLine => "-- VISUAL LINE --",
+            Mode::VisualBlock => "-- VISUAL BLOCK --",
+            Mode::Replace => "-- REPLACE --",
         }
         .into()
     })
@@ -57,7 +59,8 @@ impl State {
             mode.map(|mode| match mode {
                 Mode::Normal => "normal",
                 Mode::Insert => "insert",
-                Mode::Visual | Mode::VisualLine => "visual",
+                Mode::Visual | Mode::VisualLine | Mode::VisualBlock => "visual",
+                Mode::Replace => "replace",
             }),
         );
         let commands = mode.filter(|mode| *mode != Mode::Insert);

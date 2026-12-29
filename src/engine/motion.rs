@@ -137,6 +137,10 @@ impl Vim {
                 }
                 (line, Exclusive)
             }
+            'n' | 'N' => {
+                let to = self.next_match(text, caret, key == 'N', times);
+                return Some(to.map(|to| (to, Exclusive)));
+            }
             '\'' | '`' => {
                 let name = keys.next()?;
                 let exact = key == '`';

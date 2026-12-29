@@ -18,6 +18,8 @@ pub(super) struct Pending {
     pub(super) history: bool,
     /// Asked for the clipboard, for a paste.
     pub(super) paste: bool,
+    /// Asked what the view shows, for `H` `M` `L`.
+    pub(super) view: Option<char>,
     pub(super) retried: bool,
 }
 
@@ -54,6 +56,8 @@ pub(super) struct State {
     /// The marks last sent: `(document, version, ranges)`.
     pub(super) marks: Option<(u64, u64, Vec<std::ops::Range<usize>>)>,
     pub(super) label: Option<u64>,
+    /// Where the caret last was in Insert mode: `(document, version, caret)`.
+    pub(super) heard: Option<(u64, u64, usize)>,
 }
 
 pub(super) fn head(caret: &Caret) -> usize {

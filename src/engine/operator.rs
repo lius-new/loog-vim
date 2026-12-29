@@ -24,9 +24,19 @@ impl Vim {
         if matches!(key, 'i' | 'a') {
             let object = keys.next()?;
             return Some(match text_object(text, caret, key == 'a', object) {
-                Some(range) => self.apply(text, operator, range),
+                Some((range, false)) => self.apply(text, operator, range),
+                Some((range, true)) => {
+                    let lines = text[range.clone()].matches('\n').count() + 1;
+                    self.apply_lines(text, operator, range.start, lines)
+                }
                 None => Step::Nothing,
             });
+        }
+        // The operator waits for what is searched.
+        if matches!(key, '/' | '?') {
+            self.line_operator = Some((operator, caret));
+            self.open_line(key, "");
+            return Some(Step::Nothing);
         }
         // `cw` on a word changes to its end and leaves the blank after it.
         if operator == 'c' && matches!(key, 'w' | 'W') && !blank_at(text, caret) {
@@ -74,6 +84,15 @@ impl Vim {
     /// Where a motion goes. The outer `None` asks for more keys, the inner one says the
     /// keys are no motion or it cannot be made.
     pub(super) fn apply(&mut self, text: &str, operator: char, range: Range<usize>) -> Step {
+        if matches!(operator, '>' | '<' | '=') {
+            let last = before(text, range.end).max(range.start);
+            let first = line_start(text, range.start);
+            let count = text[first..line_start(text, last)].matches('\n').count() + 1;
+            return self.apply_lines(text, operator, first, count);
+        }
+        if matches!(operator, 'u' | 'U' | '~') {
+            return self.recase(text, operator, range);
+        }
         if range.is_empty() && operator != 'c' {
             return Step::Nothing;
         }
@@ -120,6 +139,19 @@ impl Vim {
         }
         let end = line_end(text, last);
         let line = newline(text);
+        match operator {
+            '>' | '<' => return self.shift(text, first, count, operator == '>', 1),
+            'u' | 'U' | '~' => return self.recase(text, operator, first..end),
+            // The lines are selected first, then the editor's formatter is asked.
+            '=' => {
+                self.mode = Mode::VisualLine;
+                self.anchor = first;
+                self.cursor = last;
+                self.follow = Some(FORMAT.into());
+                return moved(first);
+            }
+            _ => {}
+        }
         if text.is_empty() && operator != 'c' {
             return Step::Nothing;
         }

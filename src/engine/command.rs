@@ -13,7 +13,7 @@ impl Vim {
         self.named(&mut key, keys)?;
         let count = read_count(&mut key, keys)?;
         let times = count.unwrap_or(1);
-        if matches!(key, 'd' | 'c' | 'y') {
+        if matches!(key, 'd' | 'c' | 'y' | '>' | '<' | '=') {
             return self.operator(text, caret, key, count, keys);
         }
         let start = line_start(text, caret);
@@ -57,6 +57,29 @@ impl Vim {
             }
             'J' => join(text, caret, times.max(2) - 1),
             'p' | 'P' => self.put(text, caret, key == 'P', times),
+            '.' => self.again(times),
+            'q' => return self.toggle_recording(keys),
+            '@' => {
+                let name = keys.next()?;
+                self.play_macro(name, times)
+            }
+            'R' => {
+                self.mode = Mode::Replace;
+                self.covered.clear();
+                Step::Change {
+                    edits: Vec::new(),
+                    caret,
+                    group: Some(Group::Open),
+                }
+            }
+            CTRL_A => self.add(text, caret, times as i64),
+            CTRL_X => self.add(text, caret, -(times as i64)),
+            CTRL_V => self.start_visual(caret, Mode::VisualBlock),
+            'H' | 'M' | 'L' => {
+                self.push_jump(text, caret);
+                self.column = None;
+                Step::ViewLine(key)
+            }
             'v' => self.start_visual(caret, Mode::Visual),
             'V' => self.start_visual(caret, Mode::VisualLine),
             'z' => {
@@ -91,7 +114,10 @@ impl Vim {
                     self.enter_insert(vec![(start..start, new)], at)
                 }
             }
-            'u' => Step::Undo(times),
+            'u' => {
+                self.repeat.skip = true;
+                Step::Undo(times)
+            }
             'K' => Step::Command("editor.hover"),
             CTRL_W => {
                 let next = keys.next()?;
@@ -104,19 +130,36 @@ impl Vim {
             }
             '\'' | '`' => {
                 let name = keys.next()?;
-                self.jump_mark(text, name, key == '`')
+                self.jump_mark(text, caret, name, key == '`')
             }
             'g' => match keys.next()? {
-                'd' => Step::Command("editor.go_to_definition"),
-                'D' => Step::Command("editor.go_to_declaration"),
-                'y' => Step::Command("editor.go_to_type_definition"),
-                'I' => Step::Command("editor.go_to_implementation"),
+                how @ ('u' | 'U' | '~') => return self.operator(text, caret, how, count, keys),
+                'J' => edit::join_as_is(text, caret, times.max(2) - 1),
+                'v' => match self.last_visual {
+                    Some((anchor, cursor, mode)) => {
+                        self.mode = mode;
+                        self.anchor = floor(text, anchor);
+                        self.cursor = floor(text, cursor);
+                        moved(self.cursor)
+                    }
+                    None => Step::Nothing,
+                },
+                to @ ('d' | 'D' | 'y' | 'I') => {
+                    self.push_jump(text, caret);
+                    Step::Command(match to {
+                        'd' => "editor.go_to_definition",
+                        'D' => "editor.go_to_declaration",
+                        'y' => "editor.go_to_type_definition",
+                        _ => "editor.go_to_implementation",
+                    })
+                }
                 'r' => Step::Command("editor.find_all_references"),
                 't' => Step::Command("pane.activate_next_item"),
                 'T' => Step::Command("pane.activate_prev_item"),
                 'g' => {
                     let mut again = std::iter::once('g');
                     let (to, _) = self.motion(text, caret, 'g', count, &mut again)??;
+                    self.push_jump(text, caret);
                     self.column = None;
                     moved(normal_caret(text, to))
                 }
@@ -126,12 +169,21 @@ impl Vim {
                 self.open_line(key, "");
                 Step::Nothing
             }
-            'n' | 'N' => self.jump(text, caret, key == 'N', times),
-            '*' | '#' => self.search_word(text, caret, key == '*'),
+            'n' | 'N' => {
+                self.push_jump(text, caret);
+                self.jump(text, caret, key == 'N', times)
+            }
+            '*' | '#' => {
+                self.push_jump(text, caret);
+                self.search_word(text, caret, key == '*')
+            }
             _ => match self.motion(text, caret, key, count, keys)? {
                 Some((to, _)) => {
                     if !matches!(key, 'j' | 'k' | '$') {
                         self.column = None;
+                    }
+                    if matches!(key, 'G' | '%' | '{' | '}') {
+                        self.push_jump(text, caret);
                     }
                     Step::Change {
                         edits: Vec::new(),
@@ -153,6 +205,9 @@ impl Vim {
         before_it: bool,
         times: usize,
     ) -> Step {
+        if register.block {
+            return self.paste_block(text, caret, &register.text, before_it);
+        }
         let new = register.text.repeat(times.min(1000));
         self.column = None;
         if !register.lines {

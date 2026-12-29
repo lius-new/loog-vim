@@ -97,6 +97,7 @@ impl Guest for Extension {
                 }
             }
             state.run();
+            state.listen();
             state.mark();
         });
         Ok(RoundStatus::Idle)

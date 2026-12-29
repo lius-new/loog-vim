@@ -9,6 +9,8 @@ pub(super) struct Options {
     pub(super) hlsearch: bool,
     /// `clipboard=unnamed` or `unnamedplus`: `y` and `p` use the system clipboard.
     pub(super) clipboard: bool,
+    pub(super) shiftwidth: Option<usize>,
+    pub(super) expandtab: Option<bool>,
 }
 
 impl Default for Options {
@@ -18,6 +20,8 @@ impl Default for Options {
             smartcase: false,
             hlsearch: true,
             clipboard: false,
+            shiftwidth: None,
+            expandtab: None,
         }
     }
 }
@@ -59,9 +63,13 @@ fn keys(written: &str, leader: &str) -> Option<Vec<String>> {
                     "lt" => "<".to_owned(),
                     "bar" => "|".to_owned(),
                     "leader" => leader.to_owned(),
-                    "c-r" => "ctrl+r".to_owned(),
-                    "c-d" => "ctrl+d".to_owned(),
-                    "c-u" => "ctrl+u".to_owned(),
+                    control
+                        if control.len() == 3
+                            && control.starts_with("c-")
+                            && control.ends_with(|c: char| c.is_ascii_lowercase()) =>
+                    {
+                        format!("ctrl+{}", &control[2..])
+                    }
                     "silent" => {
                         rest = tail.trim_start();
                         continue;
@@ -132,6 +140,7 @@ impl Vim {
                 };
                 true
             }
+            "imap" | "inoremap" => self.map_insert(rest),
             "map" | "noremap" => self.map(rest, &[false, true]),
             "nmap" | "nnoremap" => self.map(rest, &[false]),
             "vmap" | "vnoremap" | "xmap" | "xnoremap" => self.map(rest, &[true]),
@@ -150,8 +159,41 @@ impl Vim {
             "nohlsearch" | "nohls" => options.hlsearch = false,
             "clipboard=unnamed" | "clipboard=unnamedplus" => options.clipboard = true,
             "clipboard=" => options.clipboard = false,
-            _ => return false,
+            "expandtab" | "et" => options.expandtab = Some(true),
+            "noexpandtab" | "noet" => options.expandtab = Some(false),
+            _ => {
+                let width = option
+                    .strip_prefix("shiftwidth=")
+                    .or_else(|| option.strip_prefix("sw="))
+                    .and_then(|width| width.parse().ok())
+                    .filter(|width| (1..=16).contains(width));
+                match width {
+                    Some(width) => options.shiftwidth = Some(width),
+                    None => return false,
+                }
+            }
         }
+        true
+    }
+
+    /// Insert mode is typed into the editor, so only typed characters that leave it can be
+    /// mapped.
+    fn map_insert(&mut self, rest: &str) -> bool {
+        let rest = rest.strip_prefix("<silent>").unwrap_or(rest).trim_start();
+        let Some((from, to)) = rest.split_once(char::is_whitespace) else {
+            return false;
+        };
+        let (Some(from), Some(to)) = (keys(from, &self.leader), keys(to.trim(), &self.leader))
+        else {
+            return false;
+        };
+        if to != ["escape"] {
+            return false;
+        }
+        if from.iter().any(|key| key.chars().count() != 1) {
+            return false;
+        }
+        self.escapes.push(from.concat());
         true
     }
 
@@ -179,7 +221,8 @@ impl Vim {
     /// Looks `key` up in the mappings, with the keys held back before it.
     pub fn mapped(&mut self, key: &str) -> Mapped {
         // Mappings start a command; they are not its arguments, nor typed text.
-        if self.mode == Mode::Insert || self.line.is_some() || !self.pending.is_empty() {
+        let typing = matches!(self.mode, Mode::Insert | Mode::Replace);
+        if typing || self.line.is_some() || self.confirm.is_some() || !self.pending.is_empty() {
             return Mapped::Pass;
         }
         let visual = self.visual();

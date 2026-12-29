@@ -1,8 +1,11 @@
 //! Vim's modes over a text. Nothing here knows about the host: a key, the
 //! text and the caret go in, a [`Step`] comes out. All offsets are bytes of the text.
 
+mod block;
 mod command;
 mod config;
+mod confirm;
+mod edit;
 mod ex;
 mod line;
 mod motion;
@@ -10,6 +13,7 @@ mod object;
 mod operator;
 mod places;
 mod register;
+mod repeat;
 mod search;
 #[cfg(test)]
 mod tests;
@@ -23,9 +27,11 @@ pub use config::Mapped;
 pub use ex::Window;
 
 use config::{Mapping, Options};
+use confirm::Confirm;
 use object::{matching, text_object};
 use places::Mark;
 use register::{Paste, Register};
+use repeat::Repeat;
 use search::Search;
 use text::*;
 
@@ -36,6 +42,9 @@ pub enum Mode {
     Insert,
     Visual,
     VisualLine,
+    VisualBlock,
+    /// `R`: typing goes over what is there.
+    Replace,
 }
 
 /// Whether a change opens or closes an undo step that typing belongs to as well.
@@ -64,6 +73,10 @@ pub enum Step {
     Command(&'static str),
     /// `:source`: the document is a vimrc.
     Source,
+    /// `.` and `@`: press these, without mapping them.
+    Keys(Vec<String>),
+    /// `H` `M` `L`: find out what the view shows, then call [`Vim::viewed`].
+    ViewLine(char),
 }
 
 /// Where the view puts the caret after a step.
@@ -117,15 +130,38 @@ pub struct Vim {
     /// Keys that may yet be a mapping.
     held: Vec<String>,
     leader: String,
+    /// What typed in Insert mode leaves it.
+    escapes: Vec<String>,
     /// The path of the text.
     file: String,
     line_marks: HashMap<(String, char), Mark>,
     file_marks: HashMap<char, Mark>,
     marks_changed: bool,
+    repeat: Repeat,
+    /// Every caret of the next step, where there is more than one.
+    carets: Option<Vec<usize>>,
+    /// What `R` went over, for `backspace`.
+    covered: Vec<String>,
+    /// A key to press once the step is made.
+    follow: Option<String>,
+    /// The operator and caret waiting for a search.
+    line_operator: Option<(char, usize)>,
+    confirm: Option<Confirm>,
+    history: [Vec<String>; 2],
+    history_at: usize,
+    jumps: Vec<Mark>,
+    jump_at: usize,
+    last_visual: Option<(usize, usize, Mode)>,
 }
 
 /// `ctrl+w` as a character among the keys of a command.
 const CTRL_W: char = '\u{17}';
+const CTRL_A: char = '\u{1}';
+const CTRL_V: char = '\u{16}';
+const CTRL_X: char = '\u{18}';
+
+/// The key that formats what `=` selected.
+const FORMAT: &str = "vim:format";
 
 /// `None` while more keys are needed.
 type Parsed = Option<Step>;
@@ -136,13 +172,84 @@ impl Vim {
     pub fn press(&mut self, text: &str, caret: usize, key: &str) -> Step {
         let caret = floor(text, caret);
         self.message = None;
-        if self.line.is_some() {
-            return self.line_key(text, caret, key);
+        if key == FORMAT {
+            self.mode = Mode::Normal;
+            return Step::Command("editor.format_selections");
         }
-        match self.mode {
-            Mode::Insert => self.insert(text, caret, key),
-            Mode::Normal | Mode::Visual | Mode::VisualLine => self.normal(text, caret, key),
+        let mode = self.record(key);
+        let step = if self.confirm.is_some() {
+            self.answer(text, key)
+        } else if self.line.is_some() {
+            self.line_key(text, caret, key)
+        } else {
+            match mode {
+                Mode::Insert => self.insert(text, caret, key),
+                Mode::Replace => self.replacing(text, caret, key),
+                _ => self.normal(text, caret, key),
+            }
+        };
+        self.recorded(mode, &step, text, caret);
+        step
+    }
+
+    /// The other carets of the last step, with its own first.
+    pub fn take_carets(&mut self) -> Option<Vec<usize>> {
+        self.carets.take()
+    }
+
+    pub fn take_follow(&mut self) -> Option<String> {
+        self.follow.take()
+    }
+
+    /// `H`, `M` or `L` of a view that shows `rows` lines from `top`. A selection
+    /// follows the caret.
+    pub fn viewed(&mut self, text: &str, which: char, top: usize, rows: usize) -> Step {
+        let starts: Vec<usize> =
+            std::iter::successors(Some(0), |&at| next_line(text, at)).collect();
+        let last = top + rows.saturating_sub(1);
+        let line = match which {
+            'H' => top,
+            'M' => (top + last.min(starts.len() - 1)) / 2,
+            _ => last,
+        };
+        let caret = normal_caret(
+            text,
+            first_non_blank(text, starts[line.min(starts.len() - 1)]),
+        );
+        if self.visual() {
+            self.cursor = caret;
         }
+        moved(caret)
+    }
+
+    /// Whether typed text may leave Insert mode.
+    pub fn listens(&self) -> bool {
+        self.mode == Mode::Insert && !self.escapes.is_empty()
+    }
+
+    /// Typed text that a mapping of Insert mode ends with, such as `imap jk <Esc>`.
+    pub fn typed_escape(&mut self, text: &str, caret: usize) -> Option<Step> {
+        if self.mode != Mode::Insert {
+            return None;
+        }
+        let caret = floor(text, caret);
+        let written = self
+            .escapes
+            .iter()
+            .find(|written| text[..caret].ends_with(*written))?;
+        let at = caret - written.len();
+        self.mode = Mode::Normal;
+        let step = Step::Change {
+            edits: vec![(at..caret, String::new())],
+            caret: if at > line_start(text, at) {
+                before(text, at)
+            } else {
+                at
+            },
+            group: Some(Group::Close),
+        };
+        self.recorded(Mode::Insert, &step, text, at);
+        Some(step)
     }
 
     /// Text a step wants on the clipboard.
@@ -196,6 +303,7 @@ impl Vim {
         let key = match key {
             "escape" | "ctrl+[" => {
                 self.pending.clear();
+                self.remember_visual();
                 if !self.visual() {
                     return Step::Nothing;
                 }
@@ -212,12 +320,11 @@ impl Vim {
             }
             "ctrl+o" | "ctrl+i" | "tab" => {
                 self.pending.clear();
-                return Step::Command(if key == "ctrl+o" {
-                    "pane.go_back"
-                } else {
-                    "pane.go_forward"
-                });
+                return self.travel(text, caret, key != "ctrl+o");
             }
+            "ctrl+a" => CTRL_A,
+            "ctrl+x" => CTRL_X,
+            "ctrl+v" => CTRL_V,
             "ctrl+w" => CTRL_W,
             "left" | "backspace" => 'h',
             "right" => 'l',
@@ -238,6 +345,7 @@ impl Vim {
         self.pending.push(key);
         let keys = self.pending.clone();
         let mut keys = keys.into_iter();
+        self.remember_visual();
         let step = if self.visual() {
             self.visual_command(text, &mut keys)
         } else {
@@ -249,6 +357,12 @@ impl Vim {
                 step
             }
             None => Step::Nothing,
+        }
+    }
+
+    fn remember_visual(&mut self) {
+        if self.visual() {
+            self.last_visual = Some((self.anchor, self.cursor, self.mode));
         }
     }
 

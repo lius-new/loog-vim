@@ -5,7 +5,10 @@ use super::*;
 
 impl Vim {
     pub fn visual(&self) -> bool {
-        matches!(self.mode, Mode::Visual | Mode::VisualLine)
+        matches!(
+            self.mode,
+            Mode::Visual | Mode::VisualLine | Mode::VisualBlock
+        )
     }
 
     /// What the editor should show selected, and whether the caret is at its start.
@@ -15,6 +18,17 @@ impl Vim {
         }
         let (anchor, cursor) = (floor(text, self.anchor), floor(text, self.cursor));
         let (first, last) = (anchor.min(cursor), anchor.max(cursor));
+        if self.mode == Mode::VisualBlock {
+            let line = line_start(text, cursor);
+            let block = self.block(text);
+            let range = block
+                .iter()
+                .find(|r| line_start(text, r.start) == line)
+                .or(block.first())?
+                .clone();
+            let reversed = cursor - line < anchor - line_start(text, anchor);
+            return Some((range, reversed));
+        }
         let range = if self.mode == Mode::Visual {
             let end = if last < text.len() {
                 after(text, last)
@@ -31,7 +45,7 @@ impl Vim {
     /// The editor's selection changed by other means, such as the pointer: a selection
     /// starts Visual mode and a plain caret ends it.
     pub fn selected(&mut self, text: &str, range: Range<usize>, reversed: bool) {
-        if self.mode == Mode::Insert {
+        if matches!(self.mode, Mode::Insert | Mode::Replace) {
             return;
         }
         self.pending.clear();
@@ -70,12 +84,26 @@ impl Vim {
             return Some(Step::Nothing);
         };
         let lines = self.mode == Mode::VisualLine;
+        if self.mode == Mode::VisualBlock {
+            if let Some(done) = self.block_command(text, key, keys) {
+                return done;
+            }
+        }
         let step = match key {
-            'v' | 'V' => {
-                let mode = if key == 'v' {
-                    Mode::Visual
-                } else {
-                    Mode::VisualLine
+            '>' | '<' => {
+                self.leave_visual();
+                let first = line_start(text, range.start);
+                let last = before(text, range.end).max(range.start);
+                let count = text[first..line_start(text, last)].matches('\n').count() + 1;
+                self.shift(text, first, count, key == '>', times)
+            }
+            '=' => Step::Command("editor.format_selections"),
+            'H' | 'M' | 'L' => Step::ViewLine(key),
+            'v' | 'V' | CTRL_V => {
+                let mode = match key {
+                    'v' => Mode::Visual,
+                    'V' => Mode::VisualLine,
+                    _ => Mode::VisualBlock,
                 };
                 if mode == self.mode {
                     self.leave_visual();
@@ -145,11 +173,15 @@ impl Vim {
             }
             'i' | 'a' => {
                 let object = keys.next()?;
-                if let Some(found) = text_object(text, caret, key == 'a', object) {
+                if let Some((found, lines)) = text_object(text, caret, key == 'a', object) {
                     if !found.is_empty() {
                         self.anchor = found.start;
                         self.cursor = before(text, found.end);
-                        self.mode = Mode::Visual;
+                        self.mode = if lines {
+                            Mode::VisualLine
+                        } else {
+                            Mode::Visual
+                        };
                     }
                 }
                 moved(self.cursor)
