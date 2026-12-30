@@ -351,6 +351,10 @@ fn a_visual_block_takes_columns() {
     check("|abc\ndef\nghi", "<ctrl+v>jjld", "|c\nf\ni");
     check("a|bc\ndef", "<ctrl+v>jr-", "a|-c\nd-f");
     check("|ab\ncd", "<ctrl+v>jy$p", "ab|a\ncdc");
+    check("a|bc\ndef", "<ctrl+v>jD", "|a\nd");
+    check("a|bc\ndef", "<ctrl+v>jlX", "|a\nd");
+    // `O` changes sides, so that moving on widens the block to the left.
+    check("ab|cd\nefgh", "<ctrl+v>jlOhd", "|a\ne");
     let mut vim = Vim::default();
     run(&mut vim, "|ab\ncd", "<ctrl+v>j");
     let Step::Change { .. } = vim.press("ab\ncd", 3, "I") else {

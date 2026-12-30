@@ -11,7 +11,7 @@ and the caret is a block outside Insert mode.
 | Text objects | `iw` `aw`, quotes, `()` `[]` `{}` `<>`, `ip` `is` `it` and their `a` forms |
 | Change | `x` `X` `s` `S` `D` `C` `Y` `r` `R` `~` `J` `gJ` `p` `P`, `Ctrl+A` `Ctrl+X` |
 | Insert | `i` `a` `I` `A` `o` `O`, `Escape` or `Ctrl+[`; `Ctrl+W` deletes the word before the caret |
-| Visual | `v` `V` `Ctrl+V` `gv`; then a motion or text object, `o`, `d` `x` `c` `s` `y` `D` `C` `Y` `p` `r` `~` `u` `U` `J` `>` `<` `=`; in a block also `I` `A` |
+| Visual | `v` `V` `Ctrl+V` `gv`; then a motion or text object, `o`, `d` `x` `c` `s` `y` `D` `C` `Y` `p` `r` `~` `u` `U` `J` `>` `<` `=`; in a block also `I` `A` `O`, with `D` and `C` to the ends of its lines |
 | Repeat | `.`, `qa` … `q`, `@a` `@@` |
 | Registers | `"a`–`"z`, `"+` or `"*` for the system clipboard, `"_` to keep nothing |
 | View | `zt` `zz` `zb`, `Ctrl+D` `Ctrl+U`, `PageUp` `PageDown`; `Shift` with a moving key selects |

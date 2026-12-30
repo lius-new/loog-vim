@@ -49,12 +49,30 @@ impl Vim {
         }
     }
 
+    /// Gives the anchor the caret's column and the caret the anchor's.
+    pub(super) fn swap_block_columns(&mut self, text: &str) {
+        let (anchor, cursor) = (floor(text, self.anchor), floor(text, self.cursor));
+        let (a, c) = (column(text, anchor), column(text, cursor));
+        self.anchor = place(text, line_start(text, anchor), c);
+        self.cursor = place(text, line_start(text, cursor), a);
+        self.column = None;
+    }
+
     pub(super) fn block_command(
         &mut self,
         text: &str,
         key: char,
         keys: &mut impl Iterator<Item = char>,
     ) -> Option<Parsed> {
+        // `D` and `C` take from the block's left edge to the ends of its lines.
+        let key = match key {
+            'X' => 'd',
+            'D' | 'C' => {
+                self.column = Some(usize::MAX);
+                key.to_ascii_lowercase()
+            }
+            other => other,
+        };
         if !matches!(
             key,
             'd' | 'x' | 'y' | 'c' | 's' | 'I' | 'A' | 'r' | '~' | 'u' | 'U' | '>' | '<'

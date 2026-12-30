@@ -133,6 +133,11 @@ impl Vim {
                 self.column = None;
                 moved(self.cursor)
             }
+            // The other corner of a block on the same line.
+            'O' if self.mode == Mode::VisualBlock => {
+                self.swap_block_columns(text);
+                moved(self.cursor)
+            }
             'd' | 'x' | 'y' | 'c' | 's' => {
                 let operator = match key {
                     'x' => 'd',
